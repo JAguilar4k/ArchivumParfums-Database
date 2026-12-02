@@ -637,7 +637,7 @@ Cada fila es un pedido de un cliente de una tienda. Los precios, el porcentaje d
 | `created_at`, `updated_at` | `timestamptz` | |
 
 - Llaves únicas: `id` y `(id, business_id)`.
-- Índices `(business_id, customer_id, created_at)` y `(business_id, status, expires_at)`.
+- Índices: `(business_id, customer_id, created_at)` para el historial del cliente, `(business_id, status, expires_at)` para el vencimiento de pedidos pendientes de pago y `(business_id, created_at DESC, id DESC)` para la lista paginada de pedidos del panel de la tienda ordenada del más reciente al más antiguo.
 - Política `orders_business_isolation`, habilitada y forzada. `orders_definer_read` solo da lectura al dueño del esquema para que `fn_customer_resource_business` resuelva la tienda de un pedido cuando su cliente autenticado todavía no tiene contexto.
 - `OrderAmounts` calcula los importes desde las líneas y el porcentaje congelado. El dinero confirmado sigue registrado como pagado mientras su reembolso esté pendiente: pedir un reembolso no equivale a ejecutarlo.
 
@@ -661,7 +661,7 @@ Cada fila es una botella bajo pedido o un decant. El precio unitario es un hecho
 | `purchase_order_line_id` | `uuid` | Opcional; reservada para M23, todavía sin llave foránea |
 | `created_at`, `updated_at` | `timestamptz` | |
 
-Llaves únicas: `id` y `(id, business_id)`. `order_lines_kind_check` exige presentación y ausencia de botella de decants, ml y paquete en las líneas de botella; exige identificador de botella, ml positivos y cantidad 1 en las líneas de decant. La apertura y disponibilidad de la botella se validan al reservar con el adaptador, no con ese `CHECK`. Política `order_lines_business_isolation`, habilitada y forzada.
+Llaves únicas: `id` y `(id, business_id)`. Índice `(business_id, order_id)` para leer las líneas de un pedido y respaldar el borrado en cascada desde `orders`. `order_lines_kind_check` exige presentación y ausencia de botella de decants, ml y paquete en las líneas de botella; exige identificador de botella, ml positivos y cantidad 1 en las líneas de decant. La apertura y disponibilidad de la botella se validan al reservar con el adaptador, no con ese `CHECK`. Política `order_lines_business_isolation`, habilitada y forzada.
 
 ### payments
 
