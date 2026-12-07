@@ -8,6 +8,7 @@ Esquema y aprovisionamiento de PostgreSQL 18 para [ArchivumParfums](https://gith
 | [`roles.sql`](roles.sql) | Creación inicial de `archivum_owner`, `archivum_app` y las bases de desarrollo y pruebas. |
 | [`docs/database.md`](docs/database.md) | Convenciones del esquema, roles y aislamiento entre tiendas. |
 | [`docs/data-model.md`](docs/data-model.md) | Diagrama, tablas y justificación de la normalización. |
+| [`docs/respaldos.md`](docs/respaldos.md) | Respaldo diario y restauración de la base. |
 
 ## Instalación
 
@@ -40,6 +41,8 @@ Trabajá cada cambio en una rama de este repositorio, asociado a un issue y a un
 El job `Database` comprueba la sintaxis PHP y los roles, la propiedad de las bases y los permisos en PostgreSQL 18. El CI del backend aplica las migraciones fijadas y ejecuta Pest con el rol de la aplicación, incluidas las pruebas de seguridad por fila, concurrencia y reversibilidad. Para validar un cambio de esquema antes de integrar, usá su commit en el submódulo de una copia local del backend y ejecutá `composer test` con una base de pruebas.
 
 ## Uso de IA
+
+Codex escribió la guía de respaldo y restauración ([#4](https://github.com/JAguilar4k/ArchivumParfums-Database/issues/4)), y Claude Code probó la restauración en un PostgreSQL 18 local. Revisión del equipo pendiente.
 
 Codex preparó la extracción del historial y la configuración inicial de este repositorio, conservó los archivos de migración y adaptó la documentación. Verificó que las 40 migraciones coinciden con el backend de origen y que pasan el análisis de sintaxis. También ejecutó el aprovisionamiento y las consultas de permisos en una instancia aislada de PostgreSQL 18.6. El equipo revisa el cambio en el [issue de coordinación](https://github.com/JAguilar4k/ArchivumParfums-Hexagonal/issues/338).
 
