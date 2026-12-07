@@ -780,17 +780,35 @@ Bitácora inalterable de cambios sensibles ([#113](https://github.com/JAguilar4k
 
 ### customer_notice_attempts
 
-Registro de intentos de confirmación por WhatsApp ([#166](https://github.com/JAguilar4k/ArchivumParfums-Hexagonal/issues/166)). El trabajo inserta una fila antes de contactar al proveedor. La llave única hace que repetir el trabajo conserve un solo intento (R46), incluso si se perdió la respuesta del proveedor.
+Registro de intentos de aviso por WhatsApp ([#166](https://github.com/JAguilar4k/ArchivumParfums-Hexagonal/issues/166)) y por correo ([#161](https://github.com/JAguilar4k/ArchivumParfums-Hexagonal/issues/161)). El trabajo de WhatsApp inserta una fila antes de contactar al proveedor; el de correo, en la misma transacción del envío, así un envío que falla se puede repetir. La llave única hace que repetir el trabajo conserve un solo intento (R46), incluso si se perdió la respuesta del proveedor.
 
 | Columna | Tipo | Notas |
 | --- | --- | --- |
 | `id` | `uuid` | Llave primaria con `uuidv7()` |
 | `business_id` | `uuid` | Referencia a `businesses.id` con borrado en cascada |
-| `notice_type` | `varchar(40)` | `order_placed` o `appointment_booked` (`customer_notice_attempts_notice_type_check`) |
+| `notice_type` | `varchar(40)` | `order_placed`, `appointment_booked`, `appointment_reminder_first`, `appointment_reminder_second`, `order_ready`, `waitlist_offer` o `payment_succeeded` (`customer_notice_attempts_notice_type_check`) |
 | `reference_id` | `uuid` | Identificador del pedido o la cita que originó el aviso |
+| `channel` | `varchar(16)` | `whatsapp` (por defecto) o `mail` (`customer_notice_attempts_channel_check`) |
 | `created_at` | `timestamptz` | Momento en que se registró el intento |
 
-Llave única por `(business_id, notice_type, reference_id)`. La política `customer_notice_attempts_business_isolation` aplica seguridad a nivel de fila forzada. La referencia identifica el aviso a efectos de idempotencia y el registro no guarda teléfonos ni mensajes.
+Llave única por `(business_id, notice_type, reference_id, channel)`. La política `customer_notice_attempts_business_isolation` aplica seguridad a nivel de fila forzada. La referencia identifica el aviso a efectos de idempotencia y el registro no guarda teléfonos ni mensajes.
+
+### customer_notifications
+
+Avisos que el cliente lee en la app ([#161](https://github.com/JAguilar4k/ArchivumParfums-Hexagonal/issues/161)). La llave única `(business_id, notice_type, reference_id)` deja un solo aviso aunque su trabajo se repita (R46).
+
+| Columna | Tipo | Notas |
+| --- | --- | --- |
+| `id` | `uuid` | Llave primaria con `uuidv7()` |
+| `business_id` | `uuid` | Referencia a `businesses.id` con borrado en cascada |
+| `customer_id` | `uuid` | Llave foránea compuesta a `customers(id, business_id)` con borrado en cascada |
+| `notice_type` | `varchar(40)` | Los mismos tipos de `customer_notice_attempts` (`customer_notifications_notice_type_check`) |
+| `reference_id` | `uuid` | Pedido, cita o entrada que originó el aviso |
+| `title`, `body` | `varchar(150)`, `text` | El texto en español, como salió |
+| `read_at` | `timestamptz` | Cuándo lo leyó el cliente; nulo si no lo ha leído |
+| `created_at` | `timestamptz` | Cuándo se dejó el aviso |
+
+Llave única además por `(id, business_id)` e índice `(business_id, customer_id, created_at)`. La política `customer_notifications_business_isolation` aplica seguridad a nivel de fila forzada.
 
 ### Tablas de Laravel Pulse
 
