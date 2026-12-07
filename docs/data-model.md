@@ -153,6 +153,58 @@ erDiagram
         uuid tokenable_id
         varchar token UK
     }
+    suppliers {
+        uuid id PK
+        uuid business_id FK
+        varchar name
+        varchar contact_name
+        varchar phone
+        varchar email
+        integer lead_time_days
+        text notes
+        boolean is_active
+    }
+    supplier_prices {
+        uuid id PK
+        uuid business_id FK
+        uuid supplier_id FK
+        uuid perfume_variant_id FK
+        integer cost
+        varchar supplier_sku
+    }
+    catalog_imports {
+        uuid id PK
+        uuid business_id FK
+        uuid supplier_id FK
+        varchar file_path
+        varchar status
+        jsonb column_mapping
+        jsonb stats
+        jsonb errors
+        uuid created_by FK
+    }
+    purchase_orders {
+        uuid id PK
+        uuid business_id FK
+        uuid supplier_id FK
+        varchar status
+        integer total_cost
+        integer paid
+        timestamptz sent_at
+        timestamptz expected_at
+        timestamptz received_at
+        varchar invoice_reference
+        text notes
+    }
+    purchase_order_lines {
+        uuid id PK
+        uuid business_id FK
+        uuid purchase_order_id FK
+        uuid perfume_variant_id FK
+        integer quantity
+        integer unit_cost
+        integer received_quantity
+    }
     decant_bottles {
         uuid id PK
         uuid business_id FK
@@ -231,7 +283,7 @@ erDiagram
         integer unit_price
         varchar status
         uuid decant_pack_id FK
-        uuid purchase_order_line_id
+        uuid purchase_order_line_id FK
     }
     payments {
         uuid id PK
@@ -671,7 +723,7 @@ Cada fila es una botella bajo pedido o un decant. El precio unitario es un hecho
 | `unit_price` | `integer` | Precio congelado en colones; `order_lines_unit_price_check`: no negativo |
 | `status` | `varchar(20)` | Botellas: `pending`, `ordered`, `received` o `unavailable`; decants: `reserved`, `prepared` o `released` |
 | `decant_pack_id` | `uuid` | Opcional; llave foránea compuesta a `decant_packs(id, business_id)`: el paquete con que se canjeó el decant ([#146](https://github.com/JAguilar4k/ArchivumParfums-Hexagonal/issues/146)) |
-| `purchase_order_line_id` | `uuid` | Opcional; reservada para M23, todavía sin llave foránea |
+| `purchase_order_line_id` | `uuid` | Opcional; junto con `business_id` referencia `purchase_order_lines (id, business_id)` |
 | `created_at`, `updated_at` | `timestamptz` | |
 
 Llaves únicas: `id` y `(id, business_id)`. Índice `(business_id, order_id)` para leer las líneas de un pedido y respaldar el borrado en cascada desde `orders`. `order_lines_kind_check` exige presentación y ausencia de botella de decants, ml y paquete en las líneas de botella; exige identificador de botella, ml positivos y cantidad 1 en las líneas de decant. La apertura y disponibilidad de la botella se validan al reservar con el adaptador, no con ese `CHECK`. Política `order_lines_business_isolation`, habilitada y forzada.
@@ -848,6 +900,71 @@ Inscripciones a la lista de espera de un servicio, con la fecha local de la tien
 - `waitlist_entries_business_isolation` aplica RLS habilitada y forzada. Tanto `USING` como `WITH CHECK` comparan `business_id` con `NULLIF(current_setting('app.business_id', true), '')::uuid`. El rol de aplicación recibe los privilegios predeterminados del esquema.
 - `waitlist_entries_definer_read` solo da lectura al dueño del esquema para que `fn_customer_resource_business` resuelva la tienda de una entrada de `/api/v1/cuenta`.
 
+Las cinco tablas de compras usan `id` UUID v7, `business_id` con borrado en cascada al eliminar la tienda, la llave única `(id, business_id)`, y `created_at` y `updated_at` en `timestamptz`. Cada política `<tabla>_business_isolation` usa RLS habilitada y forzada con `business_id = NULLIF(current_setting('app.business_id', true), '')::uuid` en `USING` y `WITH CHECK`.
+
+### suppliers
+
+| Columna | Tipo | Notas |
+| --- | --- | --- |
+| `name` | `varchar(150)` | Único junto con `business_id` |
+| `contact_name` | `varchar(150)` | Opcional |
+| `phone` | `varchar(32)` | Opcional |
+| `email` | `varchar(254)` | Opcional |
+| `lead_time_days` | `integer` | Valor fijo por defecto de 21 días. `suppliers_lead_time_days_check` impide valores negativos |
+| `notes` | `text` | Opcional |
+| `is_active` | `boolean` | Activo por defecto. La desactivación conserva la fila y sus referencias |
+
+### supplier_prices
+
+| Columna | Tipo | Notas |
+| --- | --- | --- |
+| `supplier_id` | `uuid` | Referencia compuesta a `suppliers` |
+| `perfume_variant_id` | `uuid` | Referencia compuesta a `perfume_variants` |
+| `cost` | `integer` | Colones enteros. `supplier_prices_cost_check` exige un valor no negativo |
+| `supplier_sku` | `varchar(255)` | Código opcional del proveedor |
+
+La llave única `(business_id, supplier_id, perfume_variant_id)` permite un costo por presentación de cada proveedor. El índice `(business_id, perfume_variant_id, cost)` permite buscar el menor costo de una presentación en la tienda.
+
+### catalog_imports
+
+| Columna | Tipo | Notas |
+| --- | --- | --- |
+| `supplier_id` | `uuid` | Referencia compuesta a `suppliers` |
+| `file_path` | `varchar(255)` | Ruta del archivo importado |
+| `status` | `varchar(20)` | `catalog_imports_status_check` admite `previewed` (por defecto) y `confirmed` |
+| `column_mapping` | `jsonb` | Relación entre columnas del archivo y campos del catálogo |
+| `stats` | `jsonb` | Resumen de la importación |
+| `errors` | `jsonb` | Errores por fila |
+| `created_by` | `uuid` | Cuenta de `users` que subió el archivo. Queda nula si se elimina la cuenta |
+
+Los documentos JSON guardan la vista previa y su resultado, cuya estructura depende de las columnas y filas de cada archivo.
+
+### purchase_orders
+
+| Columna | Tipo | Notas |
+| --- | --- | --- |
+| `supplier_id` | `uuid` | Referencia compuesta a `suppliers` |
+| `status` | `varchar(20)` | `purchase_orders_status_check` admite `draft` (por defecto), `sent`, `paid`, `received` y `cancelled` |
+| `total_cost` | `integer` | Suma de cantidad por costo unitario de las líneas, en colones. `purchase_orders_total_cost_check` impide valores negativos |
+| `paid` | `integer` | Monto registrado en colones, 0 por defecto. `purchase_orders_paid_check` impide valores negativos |
+| `sent_at`, `expected_at`, `received_at` | `timestamptz` | Opcionales. La fecha esperada se fija con la fecha de envío y el plazo del proveedor en la zona horaria de la tienda |
+| `invoice_reference` | `varchar(255)` | Referencia opcional del pago registrado |
+| `notes` | `text` | Opcional |
+
+El total se guarda como resumen de los costos congelados de las líneas para consultar los saldos. El índice `(business_id, supplier_id, status)` permite agrupar las órdenes por proveedor y estado.
+
+### purchase_order_lines
+
+| Columna | Tipo | Notas |
+| --- | --- | --- |
+| `purchase_order_id` | `uuid` | Referencia compuesta a `purchase_orders`, con borrado en cascada |
+| `perfume_variant_id` | `uuid` | Referencia compuesta a `perfume_variants` |
+| `quantity` | `integer` | `purchase_order_lines_quantity_check` exige una cantidad positiva |
+| `unit_cost` | `integer` | Costo congelado en colones. `purchase_order_lines_unit_cost_check` impide valores negativos |
+| `received_quantity` | `integer` | 0 por defecto. `purchase_order_lines_received_quantity_check` exige un valor entre 0 y la cantidad pedida |
+
+Todas las referencias compuestas usan la identidad del recurso junto con `business_id`. La migración agrega también `order_lines (purchase_order_line_id, business_id)` hacia `purchase_order_lines (id, business_id)`, y retira esa llave antes de eliminar las tablas al revertirse.
+
 ## Tablas previstas
 
 Existen en el diagrama, pero su detalle llega en el pull request de la migración que las crea (sección 7 de la especificación).
@@ -855,7 +972,6 @@ Existen en el diagrama, pero su detalle llega en el pull request de la migració
 | Grupo | Tablas | Llega con |
 |---|---|---|
 | Citas | `appointments`, `appointment_perfumes`, `appointment_reminders` | [#59](https://github.com/JAguilar4k/ArchivumParfums-Hexagonal/issues/59) (M09) |
-| Proveedores | `suppliers`, `supplier_prices`, `catalog_imports`, `purchase_orders`, `purchase_order_lines` | M23 |
 
 ## Verificación de las formas normales
 
@@ -889,6 +1005,11 @@ Se revisa tabla por tabla. Una dependencia funcional `A → B` significa que A d
 | `webhook_events` | Un evento por fila; `payload` conserva el documento externo como una unidad | Llave de una sola columna y candidata `(gateway, event_id)` | Tipo, cuerpo, resultado, error y fecha de procesamiento describen el evento; su alcance global se justifica abajo |
 | `customer_notice_attempts` | Un intento por fila | `id` identifica la fila y `(business_id, notice_type, reference_id)` identifica el aviso | La fecha registra el intento; la fila no copia datos del cliente ni del recurso |
 | `pulse_values`, `pulse_entries`, `pulse_aggregates` | Un valor, una observación o un agregado por fila | `id` identifica la fila y las llaves del paquete identifican los valores y agregados actualizables | Pulse materializa agregados y guarda el hash derivado de `key` para indexarlo |
+| `suppliers` | Un proveedor por fila | `id` y `(business_id, name)` identifican al proveedor | Contacto, plazo, notas y actividad describen al proveedor |
+| `supplier_prices` | Un costo y un SKU por fila | `id` y `(business_id, supplier_id, perfume_variant_id)` identifican el costo | Costo y SKU describen la oferta del proveedor para esa presentación |
+| `catalog_imports` | Una importación por fila, con el mapeo y sus resultados como documentos | Llave de una sola columna | Archivo, estado, documentos y autor describen la importación |
+| `purchase_orders` | Una orden por fila y sus líneas en otra tabla | Llave de una sola columna | Estado, fechas, monto registrado y referencia describen la orden. El total se justifica abajo |
+| `purchase_order_lines` | Una presentación pedida por línea | Llave de una sola columna | Cantidades y costo congelado describen la línea de compra |
 
 Las tablas previstas se revisan contra esta misma tabla cuando se crean.
 
@@ -913,6 +1034,8 @@ Cada una se aparta de la 3FN o de la regla de llaves con una razón. Las cuatro 
 | `businesses.settings` es un `jsonb` | Guarda los ajustes por tienda (sección 10 de la especificación). Cada ajuste se lee y se escribe entero y ninguno se consulta ni se une con otras tablas; un `CHECK` exige que sea un objeto. Si un ajuste necesitara consultarse o validarse por columna, se promueve a columna |
 | `personal_access_tokens.id` es `bigint` y no `uuid` | La tabla es de Sanctum: el token que recibe el cliente tiene la forma `<id>\|<secreto>` y Sanctum busca la fila por ese número. No es un identificador del negocio. Su dueño sí se identifica con un `uuid` (`tokenable_id`) |
 | `personal_access_tokens` no tiene llave foránea a `users` | Sanctum define la relación polimórfica `tokenable_type`/`tokenable_id`. Un token cuya cuenta ya no existe no autentica a nadie |
+| `catalog_imports.column_mapping`, `stats`, `errors` | Los documentos guardan la configuración y el resultado de la importación como unidades de lectura |
+| `purchase_orders.total_cost` se calcula a partir de las líneas | Conserva el total de los costos congelados y facilita consultar el saldo por proveedor |
 
 ### Excepciones previstas por la especificación
 
@@ -934,12 +1057,7 @@ Las columnas de la sección 7 que guardan un valor calculable se justifican, o s
 | `members_user_id_foreign` | `members` | `users` no pertenece a ninguna tienda: una llave compuesta con `business_id` no tendría a qué apuntar |
 | `customers_user_id_foreign` | `customers` | Igual: la cuenta no pertenece a una tienda; el mismo cliente tiene una ficha en cada tienda donde opera |
 | `decant_movements_user_id_foreign` | `decant_movements` | El autor es una cuenta global `users`; la botella y la línea referenciadas sí se protegen por llaves compuestas con `business_id` |
-
-Las siguientes entran a la lista cuando se crea su tabla, con el mismo motivo: `users` no pertenece a ninguna tienda.
-
-| Llave | Llega con |
-|---|---|
-| `catalog_imports.created_by` | M23 |
+| `catalog_imports_created_by_foreign` | `catalog_imports` | La cuenta que sube el archivo pertenece a `users`. El proveedor referenciado queda ligado a la tienda con una llave compuesta |
 
 `payments.recorded_by` referencia al miembro de la tienda mediante `(recorded_by, business_id)` y no necesita una excepción a esta regla.
 
