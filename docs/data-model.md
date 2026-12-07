@@ -811,6 +811,7 @@ Inscripciones a la lista de espera de un servicio, con la fecha local de la tien
 - `waitlist_entries_time_window_check` y `waitlist_entries_status_check` limitan los valores de ambas columnas. `waitlist_entries_offered_appointment_id_check` exige ambas columnas de la oferta en `offered` y `accepted`, y ambas nulas en `waiting` y `cancelled`. En `expired` ambas admiten cualquier nulabilidad.
 - El índice único parcial `waitlist_entries_active_customer_service_date_unique` abarca `(business_id, customer_id, service_id, date)` en `waiting` y `offered`. El índice `waitlist_entries_queue_index` abarca `(business_id, service_id, date, status, created_at)`. Se lee la fila en orden de `created_at`, con `id` como desempate.
 - `waitlist_entries_business_isolation` aplica RLS habilitada y forzada. Tanto `USING` como `WITH CHECK` comparan `business_id` con `NULLIF(current_setting('app.business_id', true), '')::uuid`. El rol de aplicación recibe los privilegios predeterminados del esquema.
+- `waitlist_entries_definer_read` solo da lectura al dueño del esquema para que `fn_customer_resource_business` resuelva la tienda de una entrada de `/api/v1/cuenta`.
 
 ## Tablas previstas
 
