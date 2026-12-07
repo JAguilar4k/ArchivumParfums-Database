@@ -84,6 +84,17 @@ El constructor de esquemas de Laravel no cubre funciones, procedimientos, trigge
 | Política | `<tabla>_business_isolation` | Una por tabla de una tienda, con la misma expresión, `business_id = NULLIF(current_setting('app.business_id', true), '')::uuid`, en `USING` y `WITH CHECK` |
 | Política de lectura | `<tabla>_definer_read` | `FOR SELECT TO archivum_owner USING (true)`, solo en las tablas que lee una función `SECURITY DEFINER` |
 
+### Vistas de los reportes
+
+Las dos llevan `security_invoker = true`: con el rol de la aplicación solo suman las filas de la tienda de la transacción.
+
+| Vista | Una fila por | Qué suma |
+|---|---|---|
+| `v_daily_revenue` | Tienda, día local y pasarela | `collected`: los pagos `succeeded`, `partially_refunded` y `refunded` el día en que se confirmaron. `refunded`: las devoluciones `succeeded` el día en que se confirmaron. Todo en colones, también con PayPal ([#139](https://github.com/JAguilar4k/ArchivumParfums-Hexagonal/issues/139)) |
+| `v_perfume_sales` | Tienda, perfume y día local del pedido | `bottles`, `decants` y `decant_ml` de los pedidos `confirmed`, `ordered`, `ready` y `delivered`, sin las líneas `unavailable` ni `released`. Los decants canjeados con un paquete también cuentan ([#140](https://github.com/JAguilar4k/ArchivumParfums-Hexagonal/issues/140)) |
+
+El día local sale de `businesses.timezone`. `fn_keep_confirmed_at`, con los triggers `trg_payments_confirmed_at` y `trg_refunds_confirmed_at`, guarda en `confirmed_at` el momento en que un pago o una devolución se confirma.
+
 ## Extensiones
 
 | Extensión | Migración | Para qué |
