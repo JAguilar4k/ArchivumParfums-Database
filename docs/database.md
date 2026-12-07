@@ -19,13 +19,14 @@ La aplicación nunca se conecta con el rol dueño de las tablas.
 |---|---|---|---|---|
 | `archivum_owner` | `pgsql_admin` | `DB_ADMIN_USERNAME`, `DB_ADMIN_PASSWORD` | Es dueño de las dos bases y ejecuta las migraciones | No atiende peticiones |
 | `archivum_app` | `pgsql` (por defecto) y `pgsql_locks` | `DB_USERNAME`, `DB_PASSWORD` | Lee y escribe filas | Crear, alterar o borrar tablas; no es superusuario ni tiene `BYPASSRLS`, `CREATEDB` ni `CREATEROLE` |
+| `archivum_maintenance` | `pgsql_maintenance` | `DB_MAINTENANCE_USERNAME`, `DB_MAINTENANCE_PASSWORD` | Con `BYPASSRLS`, lee `orders`, `payments`, `refunds`, `decant_packs`, `appointments`, `waitlist_entries` y `appointment_reminders` de todas las tiendas | Escribir; leer `users`, `customers` ni ninguna otra tabla; crear objetos |
 
 `pgsql_locks` entra con el mismo rol a la misma base, en una sesión propia: la usan solo los bloqueos de la caché en `cache_locks`, como la clave de un trabajo único ([#156](https://github.com/JAguilar4k/ArchivumParfums-Hexagonal/issues/156)). PostgreSQL anula toda la transacción cuando falla el `INSERT` con que Laravel intenta tomar un bloqueo que ya existe, así que el bloqueo nunca comparte la conexión de la transacción de una operación.
 
-El script `roles.sql` crea los dos roles y las dos bases, le quita a `PUBLIC` todo permiso sobre ellas y le da a `archivum_app` solo `CONNECT`. Desde la raíz de este repositorio, lo ejecuta una sola vez por servidor un superusuario, con las contraseñas como variables de `psql`:
+El script `roles.sql` crea los tres roles y las dos bases, le quita a `PUBLIC` todo permiso sobre ellas y le da a `archivum_app` y a `archivum_maintenance` solo `CONNECT`. Desde la raíz de este repositorio, lo ejecuta una sola vez por servidor un superusuario, con las contraseñas como variables de `psql`:
 
 ```bash
-psql -U postgres -v owner_password='…' -v app_password='…' -f roles.sql
+psql -U postgres -v owner_password='…' -v app_password='…' -v maintenance_password='…' -f roles.sql
 ```
 
 En desarrollo no hace falta ejecutarlo a mano: `composer install` llama a `php artisan archivum:install`, que hace lo mismo con el superusuario y deja contraseñas generadas en `.env` ([#215](https://github.com/JAguilar4k/ArchivumParfums-Hexagonal/issues/215)). El script queda para los servidores donde no corre esa instalación de desarrollo.
@@ -40,7 +41,11 @@ La primera migración, `0001_01_01_000000_grant_privileges_to_the_application_ro
 
 La separación importa por la seguridad a nivel de fila. En PostgreSQL los superusuarios y los roles con `BYPASSRLS` no pasan por las políticas, y el dueño de una tabla tampoco, salvo que la tabla las fuerce. Las tablas de una tienda las fuerzan ([#32](https://github.com/JAguilar4k/ArchivumParfums-Hexagonal/issues/32)), pero la aplicación igual se conecta con un rol que no es dueño ni tiene `BYPASSRLS` (R55): el aislamiento entre tiendas no depende de una sola línea de una migración.
 
-Un tercer rol, de mantenimiento, llega con [#157](https://github.com/JAguilar4k/ArchivumParfums-Hexagonal/issues/157) para las tareas que recorren todas las tiendas.
+### Por qué el rol de mantenimiento solo lee
+
+El barrido que corre cada minuto ([#160](https://github.com/JAguilar4k/ArchivumParfums-Hexagonal/issues/160)) tiene que encontrar lo vencido de todas las tiendas, y las políticas de fila solo dejan ver una. `archivum_maintenance` las salta, pero solo con `SELECT`: cada cambio lo aplica un trabajo de la cola que se conecta con `archivum_app` y fija su tienda, así que ninguna escritura salta las políticas. La API nunca usa esta conexión; `MaintenanceConnectionTest` lo comprueba.
+
+`ALTER DEFAULT PRIVILEGES` no incluye a este rol: la migración que cree una tabla que recorra una tarea le da su `GRANT SELECT`. En una base creada antes de [#16](https://github.com/JAguilar4k/ArchivumParfums-Database/issues/16) el rol no existe; las migraciones lo saltan y el barrido no hace nada hasta que un superusuario lo cree, le dé los permisos y `.env` tenga `DB_MAINTENANCE_PASSWORD`.
 
 ## Migraciones
 

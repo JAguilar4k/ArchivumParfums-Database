@@ -5,7 +5,7 @@ Esquema y aprovisionamiento de PostgreSQL 18 para [ArchivumParfums](https://gith
 | Archivo | Responsabilidad |
 |---|---|
 | `*_*.php` | Migraciones reversibles con tablas, restricciones, extensiones, funciones y políticas de seguridad a nivel de fila. |
-| [`roles.sql`](roles.sql) | Creación inicial de `archivum_owner`, `archivum_app` y las bases de desarrollo y pruebas. |
+| [`roles.sql`](roles.sql) | Creación inicial de `archivum_owner`, `archivum_app`, `archivum_maintenance` y las bases de desarrollo y pruebas. |
 | [`docs/database.md`](docs/database.md) | Convenciones del esquema, roles y aislamiento entre tiendas. |
 | [`docs/data-model.md`](docs/data-model.md) | Diagrama, tablas y justificación de la normalización. |
 | [`docs/respaldos.md`](docs/respaldos.md) | Respaldo diario y restauración de la base. |
@@ -23,7 +23,7 @@ git submodule update --init --recursive
 Seguí la instalación del [backend](https://github.com/JAguilar4k/ArchivumParfums-Hexagonal/tree/main/archivum-api-hexagonal) para configurar `.env`, Composer y las conexiones. Si aprovisionás un servidor nuevo manualmente, ejecutá `roles.sql` una sola vez como superusuario, desde la raíz de este repositorio.
 
 ```bash
-psql -U postgres -v ON_ERROR_STOP=1 -v owner_password='…' -v app_password='…' -f roles.sql
+psql -U postgres -v ON_ERROR_STOP=1 -v owner_password='…' -v app_password='…' -v maintenance_password='…' -f roles.sql
 ```
 
 Desde `archivum-api-hexagonal`, ejecutá las migraciones con el rol dueño.
@@ -41,6 +41,8 @@ Trabajá cada cambio en una rama de este repositorio, asociado a un issue y a un
 El job `Database` comprueba la sintaxis PHP y los roles, la propiedad de las bases y los permisos en PostgreSQL 18. El CI del backend aplica las migraciones fijadas y ejecuta Pest con el rol de la aplicación, incluidas las pruebas de seguridad por fila, concurrencia y reversibilidad. Para validar un cambio de esquema antes de integrar, usá su commit en el submódulo de una copia local del backend y ejecutá `composer test` con una base de pruebas.
 
 ## Uso de IA
+
+Codex escribió el rol de mantenimiento ([#16](https://github.com/JAguilar4k/ArchivumParfums-Database/issues/16)) y la migración de `appointment_reminders` ([JAguilar4k/ArchivumParfums-Hexagonal#162](https://github.com/JAguilar4k/ArchivumParfums-Hexagonal/issues/162)), y Claude Code los completó y documentó. Revisión del equipo pendiente.
 
 Codex escribió la guía de respaldo y restauración ([#4](https://github.com/JAguilar4k/ArchivumParfums-Database/issues/4)), y Claude Code probó la restauración en un PostgreSQL 18 local. Revisión del equipo pendiente.
 
