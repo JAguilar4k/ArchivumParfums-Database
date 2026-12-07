@@ -8,6 +8,7 @@ Esquema y aprovisionamiento de PostgreSQL 18 para [ArchivumParfums](https://gith
 | [`roles.sql`](roles.sql) | Creación inicial de `archivum_owner`, `archivum_app` y las bases de desarrollo y pruebas. |
 | [`docs/database.md`](docs/database.md) | Convenciones del esquema, roles y aislamiento entre tiendas. |
 | [`docs/data-model.md`](docs/data-model.md) | Diagrama, tablas y justificación de la normalización. |
+| [`docs/respaldos.md`](docs/respaldos.md) | Respaldo diario y restauración de la base. |
 
 ## Instalación
 
