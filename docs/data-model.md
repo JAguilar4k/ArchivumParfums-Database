@@ -99,6 +99,19 @@ erDiagram
         uuid user_id FK
         text phone
     }
+    waitlist_entries {
+        uuid id PK
+        uuid business_id FK
+        uuid service_id FK
+        uuid customer_id FK
+        date date
+        varchar time_window
+        uuid member_id FK
+        varchar status
+        uuid offered_appointment_id FK
+        timestamptz offer_expires_at
+        timestamptz created_at
+    }
     perfumes {
         uuid id PK
         uuid business_id FK
@@ -775,6 +788,30 @@ Registro de intentos de confirmación por WhatsApp ([#166](https://github.com/JA
 
 Llave única por `(business_id, notice_type, reference_id)`. La política `customer_notice_attempts_business_isolation` aplica seguridad a nivel de fila forzada. La referencia identifica el aviso a efectos de idempotencia y el registro no guarda teléfonos ni mensajes.
 
+### waitlist_entries
+
+Inscripciones a la lista de espera de un servicio, con la fecha local de la tienda y el registro de la cita ofrecida.
+
+| Columna | Tipo | Notas |
+| --- | --- | --- |
+| `id` | `uuid` | Llave primaria con `uuidv7()` |
+| `business_id` | `uuid` | Referencia a `businesses.id` con borrado en cascada |
+| `service_id` | `uuid` | Servicio solicitado |
+| `customer_id` | `uuid` | Cliente inscrito |
+| `date` | `date` | Fecha local solicitada |
+| `time_window` | `varchar(20)` | Nulo, `morning`, `afternoon` o `night` |
+| `member_id` | `uuid` | Persona preferida, opcional |
+| `status` | `varchar(20)` | `waiting` por defecto, `offered`, `accepted`, `expired` o `cancelled` |
+| `offered_appointment_id` | `uuid` | Cita ofrecida, cuando corresponde al estado |
+| `offer_expires_at` | `timestamptz` | Vencimiento de la oferta, cuando corresponde al estado |
+| `created_at` | `timestamptz` | Momento de inscripción, con la fecha y hora actuales por defecto |
+
+- Las llaves foráneas de servicio, cliente, persona y cita incluyen `business_id` y apuntan a `(id, business_id)` de `services`, `customers`, `members` y `appointments`, respectivamente. La llave única `(business_id, offered_appointment_id)` permite que cada cita se ofrezca a una sola entrada.
+- `appointments.waitlist_entry_id` es un UUID opcional que referencia la entrada de origen mediante `(waitlist_entry_id, business_id)` hacia `waitlist_entries (id, business_id)`. Al registrar una oferta, la aplicación inserta la cita con esa referencia y guarda su identidad en `offered_appointment_id` en la misma transacción.
+- `waitlist_entries_time_window_check` y `waitlist_entries_status_check` limitan los valores de ambas columnas. `waitlist_entries_offered_appointment_id_check` exige ambas columnas de la oferta en `offered` y `accepted`, y ambas nulas en `waiting` y `cancelled`. En `expired` ambas admiten cualquier nulabilidad.
+- El índice único parcial `waitlist_entries_active_customer_service_date_unique` abarca `(business_id, customer_id, service_id, date)` en `waiting` y `offered`. El índice `waitlist_entries_queue_index` abarca `(business_id, service_id, date, status, created_at)`. Se lee la fila en orden de `created_at`, con `id` como desempate.
+- `waitlist_entries_business_isolation` aplica RLS habilitada y forzada. Tanto `USING` como `WITH CHECK` comparan `business_id` con `NULLIF(current_setting('app.business_id', true), '')::uuid`. El rol de aplicación recibe los privilegios predeterminados del esquema.
+
 ## Tablas previstas
 
 Existen en el diagrama, pero su detalle llega en el pull request de la migración que las crea (sección 7 de la especificación).
@@ -782,7 +819,6 @@ Existen en el diagrama, pero su detalle llega en el pull request de la migració
 | Grupo | Tablas | Llega con |
 |---|---|---|
 | Citas | `appointments`, `appointment_perfumes`, `appointment_reminders` | [#59](https://github.com/JAguilar4k/ArchivumParfums-Hexagonal/issues/59) (M09) |
-| Lista de espera | `waitlist_entries` | M19 |
 | Proveedores | `suppliers`, `supplier_prices`, `catalog_imports`, `purchase_orders`, `purchase_order_lines` | M23 |
 
 ## Verificación de las formas normales
@@ -804,6 +840,7 @@ Se revisa tabla por tabla. Una dependencia funcional `A → B` significa que A d
 | `business_hours` | Un tramo por fila: un día con varios tramos tiene varias filas, no una lista de horas | Llave de una sola columna | El día, la apertura y el cierre describen el tramo. Nada de la tienda se copia aquí |
 | `staff_schedules` | Un tramo de una persona por fila | Llave de una sola columna | El día, el inicio y el fin describen el tramo de esa persona. Nada del miembro se copia aquí; `business_id` se repite por la llave foránea compuesta, como se justifica abajo |
 | `schedule_blocks` | Un bloqueo con un solo rango por fila | Llave de una sola columna | El rango, el motivo, el origen y el identificador externo describen el bloqueo. Un `member_id` nulo significa toda la tienda y no copia ningún dato de ella |
+| `waitlist_entries` | Una inscripción por fila | Llave de una sola columna, con `(id, business_id)` para la referencia compuesta de citas | La fecha, las preferencias, el estado y el vencimiento describen la inscripción y su oferta. Servicio, cliente, persona y cita se guardan por referencia |
 | `decant_bottles` | Una botella física y sus ml enteros por fila | Llave de una sola columna; `(id, business_id)` permite referencias de la misma tienda | Capacidad, fecha y notas describen la botella; `remaining_ml` y `reserved_ml` son la excepción de concurrencia justificada abajo |
 | `decant_movements` | Un movimiento por fila, sin una lista de movimientos en la botella | Llave de una sola columna | Tipo, ml, fecha, motivo y referencias describen ese movimiento; no se copia el nombre del autor |
 | `decant_pack_plans` | Una oferta por fila | Llave de una sola columna | Nombre, cantidades, precio, vigencia, tope y estado describen la oferta |
@@ -893,6 +930,7 @@ Un pull request que agrega una migración con una tabla:
 `blocked_until` (el fin más el margen del servicio). El estado es uno de `held`, `confirmed`, `cancelled`, `completed`,
 `no_show` o `expired`, y una cita `held` exige `hold_expires_at`; `cancelled_at` y `cancel_reason` llegan con [#66](https://github.com/JAguilar4k/ArchivumParfums-Hexagonal/issues/66).
 `appointment_perfumes` guarda los perfumes que se van a probar, uno por perfume y cita, con el `business_id` de la cita.
+Una cita originada en la lista de espera guarda `waitlist_entry_id` con la referencia compuesta que se describe en [waitlist_entries](#waitlist_entries).
 
 La restricción `appointments_member_slot_exclusion` impide que una persona tenga dos citas activas (`held` o `confirmed`)
 cuyos rangos `[starts_at, blocked_until)` se crucen. Al ser un rango semiabierto, una cita puede empezar justo cuando
