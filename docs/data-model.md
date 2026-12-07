@@ -933,6 +933,7 @@ La llave única `(business_id, supplier_id, perfume_variant_id)` permite un cost
 | `file_path` | `varchar(255)` | Ruta del archivo importado |
 | `status` | `varchar(20)` | `catalog_imports_status_check` admite `previewed` (por defecto) y `confirmed` |
 | `column_mapping` | `jsonb` | Relación entre columnas del archivo y campos del catálogo |
+| `preview_rows` | `jsonb` | Filas normalizadas y operaciones previstas al revisar el archivo. Se conserva tras confirmar. Las importaciones anteriores a la migración quedan con una lista vacía |
 | `stats` | `jsonb` | Resumen de la importación |
 | `errors` | `jsonb` | Errores por fila |
 | `created_by` | `uuid` | Cuenta de `users` que subió el archivo. Queda nula si se elimina la cuenta |
@@ -1034,7 +1035,7 @@ Cada una se aparta de la 3FN o de la regla de llaves con una razón. Las cuatro 
 | `businesses.settings` es un `jsonb` | Guarda los ajustes por tienda (sección 10 de la especificación). Cada ajuste se lee y se escribe entero y ninguno se consulta ni se une con otras tablas; un `CHECK` exige que sea un objeto. Si un ajuste necesitara consultarse o validarse por columna, se promueve a columna |
 | `personal_access_tokens.id` es `bigint` y no `uuid` | La tabla es de Sanctum: el token que recibe el cliente tiene la forma `<id>\|<secreto>` y Sanctum busca la fila por ese número. No es un identificador del negocio. Su dueño sí se identifica con un `uuid` (`tokenable_id`) |
 | `personal_access_tokens` no tiene llave foránea a `users` | Sanctum define la relación polimórfica `tokenable_type`/`tokenable_id`. Un token cuya cuenta ya no existe no autentica a nadie |
-| `catalog_imports.column_mapping`, `stats`, `errors` | Los documentos guardan la configuración y el resultado de la importación como unidades de lectura |
+| `catalog_imports.column_mapping`, `preview_rows`, `stats`, `errors` | Los documentos guardan la configuración, la vista previa y el resultado de la importación como unidades de lectura |
 | `purchase_orders.total_cost` se calcula a partir de las líneas | Conserva el total de los costos congelados y facilita consultar el saldo por proveedor |
 
 ### Excepciones previstas por la especificación
