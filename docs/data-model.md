@@ -695,6 +695,8 @@ Cada fila es un intento de cobro de un pedido o de un paquete de decants. La int
 - `fn_payment_business(gateway, referencia)` responde la tienda de una referencia del proveedor (`provider_reference`, `checkout_reference` o `capture_reference`) antes de fijar una tienda, para el aviso que no trae la que Archivum envió con el cobro. Es `SECURITY DEFINER`, lee por `payments_definer_read` y solo devuelve el identificador de la tienda.
 - ONVO recibe el principal multiplicado por 100 en su API; ese formato de transporte no cambia que `charged_amount` en CRC guarde colones enteros. PayPal recibe texto decimal USD y la base conserva centavos y el tipo de cambio aplicado. Las conversiones viven en los adaptadores.
 
+- `confirmed_at` (`timestamptz`, opcional) guarda cuándo se confirmó el cobro. Lo llena una sola vez el trigger `trg_payments_confirmed_at`, porque `updated_at` vuelve a cambiar con un reembolso posterior ([#139](https://github.com/JAguilar4k/ArchivumParfums-Hexagonal/issues/139)).
+
 ### refunds
 
 Cada fila asigna parte de un pago confirmado a una devolución del pedido o de una línea no disponible. La solicitud es durable y no mueve dinero hasta que el proveedor confirma el resultado.
@@ -716,6 +718,8 @@ Cada fila asigna parte de un pago confirmado a una devolución del pedido o de u
 Llaves únicas: `id` y `(id, business_id)`. Índice `(business_id, status)`. Política `refunds_business_isolation`, habilitada y forzada. `PaymentRefundRequests` asigna pagos bajo bloqueo para que devoluciones pendientes o confirmadas no superen el principal, y `RefundPayment` bloquea el pago antes de contar sus devoluciones pendientes ([#97](https://github.com/JAguilar4k/ArchivumParfums-Hexagonal/issues/97)). `RequestRefundJob` persiste `attempted_at` y `charged_amount` antes del HTTP, fuera de la transacción de la operación que registró la devolución, conserva la referencia en una transacción propia y aplica la devolución al pago y al pedido en una última transacción, con un `UPDATE` condicionado a `status = 'pending'`. Con ONVO, una respuesta perdida sin referencia queda pendiente para que una persona la revise y ningún trabajo repite ese POST; con PayPal, los reintentos del trabajo lo repiten con el mismo `PayPal-Request-Id`, y PayPal responde la devolución que ya creó. Una devolución con referencia que sigue pendiente se confirma con el aviso de PayPal o con la conciliación.
 
 En PayPal, `charged_amount` sale de convertir el total acumulado de las devoluciones del pago con el tipo de cambio del pago original y restar lo que ya salió, así la suma de las devoluciones nunca pasa de `payments.charged_amount`. Por eso se guarda al intentar y no se recalcula después. La migración de [#97](https://github.com/JAguilar4k/ArchivumParfums-Hexagonal/issues/97) llenó la columna de las devoluciones en CRC ya intentadas con su `amount`.
+
+`confirmed_at` (`timestamptz`, opcional) guarda cuándo se confirmó la devolución y lo llena el trigger `trg_refunds_confirmed_at` ([#139](https://github.com/JAguilar4k/ArchivumParfums-Hexagonal/issues/139)).
 
 ### webhook_events
 

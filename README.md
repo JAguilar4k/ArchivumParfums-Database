@@ -46,3 +46,5 @@ Codex preparó la extracción del historial y la configuración inicial de este 
 Codex escribió la migración de `customer_notice_attempts` para las confirmaciones por WhatsApp ([#166](https://github.com/JAguilar4k/ArchivumParfums-Hexagonal/issues/166)), y Claude Code la trasladó desde el backend con su documentación. Sus pruebas de esquema corren en el backend.
 
 Claude Code escribió la migración de `users.is_platform_admin` para quien administra la plataforma ([#347](https://github.com/JAguilar4k/ArchivumParfums-Hexagonal/issues/347)) y su documentación. Se probó con Pest en el backend contra PostgreSQL 18, con su aplicación y su reversión.
+
+Claude Code escribió las vistas de los reportes `v_daily_revenue` y `v_perfume_sales` ([#139](https://github.com/JAguilar4k/ArchivumParfums-Hexagonal/issues/139), [#140](https://github.com/JAguilar4k/ArchivumParfums-Hexagonal/issues/140)) y su documentación. Las comprobó con las pruebas del backend en PostgreSQL 18. Queda pendiente la revisión del equipo.
