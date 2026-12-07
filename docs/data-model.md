@@ -810,6 +810,8 @@ Avisos que el cliente lee en la app ([#161](https://github.com/JAguilar4k/Archiv
 
 Llave única además por `(id, business_id)` e índice `(business_id, customer_id, created_at)`. La política `customer_notifications_business_isolation` aplica seguridad a nivel de fila forzada.
 
+La política `customer_notifications_definer_read` permite al dueño del esquema leer la tabla al resolver la tienda de un aviso propio con `fn_customer_resource_business` (#164).
+
 ### Tablas de Laravel Pulse
 
 Las tablas de observabilidad de [#180](https://github.com/JAguilar4k/ArchivumParfums-Hexagonal/issues/180) conservan la estructura e índices del paquete para PostgreSQL. Cada tabla tiene `id bigint` autoincremental como llave primaria, `type varchar(255)`, `key text` y `key_hash uuid` generado a partir de `md5(key)`. No tienen llaves foráneas ni restricciones `CHECK`.
