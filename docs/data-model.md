@@ -775,6 +775,18 @@ Registro de intentos de confirmación por WhatsApp ([#166](https://github.com/JA
 
 Llave única por `(business_id, notice_type, reference_id)`. La política `customer_notice_attempts_business_isolation` aplica seguridad a nivel de fila forzada. La referencia identifica el aviso a efectos de idempotencia y el registro no guarda teléfonos ni mensajes.
 
+### Tablas de Laravel Pulse
+
+Las tablas de observabilidad de [#180](https://github.com/JAguilar4k/ArchivumParfums-Hexagonal/issues/180) conservan la estructura e índices del paquete para PostgreSQL. Cada tabla tiene `id bigint` autoincremental como llave primaria, `type varchar(255)`, `key text` y `key_hash uuid` generado a partir de `md5(key)`. No tienen llaves foráneas ni restricciones `CHECK`.
+
+| Tabla | Otras columnas | Llaves únicas e índices |
+|---|---|---|
+| `pulse_values` | `timestamp integer`, `value text` | Única por `(type, key_hash)`. Índices por `timestamp` y `type`. |
+| `pulse_entries` | `timestamp integer`, `value bigint` opcional | Índices por `timestamp`, `type`, `key_hash` y `(timestamp, type, key_hash, value)`. |
+| `pulse_aggregates` | `bucket integer`, `period integer`, `aggregate varchar(255)`, `value numeric(20,2)`, `count integer` opcional | Única por `(bucket, period, type, aggregate, key_hash)`. Índices por `(period, bucket)`, `type` y `(period, type, aggregate, bucket)`. |
+
+Son tablas globales sin `business_id` ni políticas de fila. Los privilegios predeterminados del esquema permiten a `archivum_app` acceder a sus filas y secuencias. Las métricas se consultan desde el panel protegido de operación.
+
 ## Tablas previstas
 
 Existen en el diagrama, pero su detalle llega en el pull request de la migración que las crea (sección 7 de la especificación).
@@ -815,6 +827,7 @@ Se revisa tabla por tabla. Una dependencia funcional `A → B` significa que A d
 | `refunds` | Una asignación de devolución por fila | Llave de una sola columna | Importe, intento, referencia y resultado pertenecen a la devolución; pago y línea se referencian con su tienda |
 | `webhook_events` | Un evento por fila; `payload` conserva el documento externo como una unidad | Llave de una sola columna y candidata `(gateway, event_id)` | Tipo, cuerpo, resultado, error y fecha de procesamiento describen el evento; su alcance global se justifica abajo |
 | `customer_notice_attempts` | Un intento por fila | `id` identifica la fila y `(business_id, notice_type, reference_id)` identifica el aviso | La fecha registra el intento; la fila no copia datos del cliente ni del recurso |
+| `pulse_values`, `pulse_entries`, `pulse_aggregates` | Un valor, una observación o un agregado por fila | `id` identifica la fila y las llaves del paquete identifican los valores y agregados actualizables | Pulse materializa agregados y guarda el hash derivado de `key` para indexarlo |
 
 Las tablas previstas se revisan contra esta misma tabla cuando se crean.
 
@@ -872,6 +885,8 @@ Las siguientes entran a la lista cuando se crea su tabla, con el mismo motivo: `
 ## Excepciones de la seguridad a nivel de fila
 
 Cuatro tablas del modelo de negocio no tienen política porque no tienen `business_id`: `businesses` (cada fila es una tienda), `users` (una cuenta puede ser cliente de varias tiendas), `personal_access_tokens` (el token pertenece a la cuenta) y `webhook_events` (recepción global de eventos todavía sin tienda resuelta). La razón y el mecanismo completos están en [database.md](database.md#excepciones).
+
+Las tres tablas de Pulse registran métricas de toda la plataforma. El acceso al panel se protege por HTTPS con credenciales de operación. [Tablas de Laravel Pulse](#tablas-de-laravel-pulse).
 
 `decant_movements` sí tiene `business_id` y RLS forzado. Su excepción es de permisos: usa políticas separadas de lectura e inserción para conservar el historial, en lugar de una política `ALL`. `orders` y `payments` agregan una política de lectura para el dueño del esquema; la aplicación sigue sin poder usarla, y las funciones `SECURITY DEFINER` comprueban la propiedad del recurso por la cuenta autenticada antes de devolver su tienda.
 
