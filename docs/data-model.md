@@ -1094,7 +1094,9 @@ cuyos rangos `[starts_at, blocked_until)` se crucen. Al ser un rango semiabierto
 termina el margen de la anterior. `blocked_until` se guarda en lugar de calcularse para que la restricción no dependa de
 la duración ni del margen vigentes del servicio.
 
-Las dos tablas tienen su política `<tabla>_business_isolation`, habilitada y forzada. Desde [#64](https://github.com/JAguilar4k/ArchivumParfums-Hexagonal/issues/64), `appointments_definer_read`
+`appointment_reminders` guarda los recordatorios de cada cita ([#162](https://github.com/JAguilar4k/ArchivumParfums-Hexagonal/issues/162)): `type` es `first` o `second` (`appointment_reminders_type_check`), `send_at` es la hora a la que sale, `send_until` es hasta cuándo puede salir tarde y `sent_at` queda nulo hasta que se entrega a los avisos. Hay uno por cita y tipo, y `(appointment_id, business_id)` apunta a la cita de la misma tienda. El índice parcial `appointment_reminders_due_idx` cubre los que faltan por enviar. Tiene su política `appointment_reminders_business_isolation`, habilitada y forzada.
+
+Las otras dos tablas tienen su política `<tabla>_business_isolation`, habilitada y forzada. Desde [#64](https://github.com/JAguilar4k/ArchivumParfums-Hexagonal/issues/64), `appointments_definer_read`
 da solo lectura al dueño del esquema, igual que `orders_definer_read`, para que la rama `appointment` de
 `fn_customer_resource_business` resuelva la tienda de una cita cuando su cliente autenticado todavía no tiene contexto
 (`GET /api/v1/cuenta/citas/{cita}`): la función une la cita con su ficha de `customers` por `customer_id` y
