@@ -17,6 +17,14 @@ BEGIN
         RAISE EXCEPTION 'archivum_app must be able to log in without elevated privileges';
     END IF;
 
+    IF NOT EXISTS (
+        SELECT FROM pg_roles
+        WHERE rolname = 'archivum_maintenance' AND rolcanlogin AND rolbypassrls
+            AND NOT rolsuper AND NOT rolcreatedb AND NOT rolcreaterole
+    ) OR pg_has_role('archivum_maintenance', 'archivum_owner', 'MEMBER') THEN
+        RAISE EXCEPTION 'archivum_maintenance must only read across stores';
+    END IF;
+
     FOREACH database_name IN ARRAY ARRAY['archivum_hexagonal', 'archivum_hexagonal_testing'] LOOP
         IF NOT EXISTS (
             SELECT FROM pg_database

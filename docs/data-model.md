@@ -99,6 +99,19 @@ erDiagram
         uuid user_id FK
         text phone
     }
+    waitlist_entries {
+        uuid id PK
+        uuid business_id FK
+        uuid service_id FK
+        uuid customer_id FK
+        date date
+        varchar time_window
+        uuid member_id FK
+        varchar status
+        uuid offered_appointment_id FK
+        timestamptz offer_expires_at
+        timestamptz created_at
+    }
     perfumes {
         uuid id PK
         uuid business_id FK
@@ -139,6 +152,58 @@ erDiagram
         varchar tokenable_type
         uuid tokenable_id
         varchar token UK
+    }
+    suppliers {
+        uuid id PK
+        uuid business_id FK
+        varchar name
+        varchar contact_name
+        varchar phone
+        varchar email
+        integer lead_time_days
+        text notes
+        boolean is_active
+    }
+    supplier_prices {
+        uuid id PK
+        uuid business_id FK
+        uuid supplier_id FK
+        uuid perfume_variant_id FK
+        integer cost
+        varchar supplier_sku
+    }
+    catalog_imports {
+        uuid id PK
+        uuid business_id FK
+        uuid supplier_id FK
+        varchar file_path
+        varchar status
+        jsonb column_mapping
+        jsonb stats
+        jsonb errors
+        uuid created_by FK
+    }
+    purchase_orders {
+        uuid id PK
+        uuid business_id FK
+        uuid supplier_id FK
+        varchar status
+        integer total_cost
+        integer paid
+        timestamptz sent_at
+        timestamptz expected_at
+        timestamptz received_at
+        varchar invoice_reference
+        text notes
+    }
+    purchase_order_lines {
+        uuid id PK
+        uuid business_id FK
+        uuid purchase_order_id FK
+        uuid perfume_variant_id FK
+        integer quantity
+        integer unit_cost
+        integer received_quantity
     }
     decant_bottles {
         uuid id PK
@@ -218,7 +283,7 @@ erDiagram
         integer unit_price
         varchar status
         uuid decant_pack_id FK
-        uuid purchase_order_line_id
+        uuid purchase_order_line_id FK
     }
     payments {
         uuid id PK
@@ -658,7 +723,7 @@ Cada fila es una botella bajo pedido o un decant. El precio unitario es un hecho
 | `unit_price` | `integer` | Precio congelado en colones; `order_lines_unit_price_check`: no negativo |
 | `status` | `varchar(20)` | Botellas: `pending`, `ordered`, `received` o `unavailable`; decants: `reserved`, `prepared` o `released` |
 | `decant_pack_id` | `uuid` | Opcional; llave foránea compuesta a `decant_packs(id, business_id)`: el paquete con que se canjeó el decant ([#146](https://github.com/JAguilar4k/ArchivumParfums-Hexagonal/issues/146)) |
-| `purchase_order_line_id` | `uuid` | Opcional; reservada para M23, todavía sin llave foránea |
+| `purchase_order_line_id` | `uuid` | Opcional; junto con `business_id` referencia `purchase_order_lines (id, business_id)` |
 | `created_at`, `updated_at` | `timestamptz` | |
 
 Llaves únicas: `id` y `(id, business_id)`. Índice `(business_id, order_id)` para leer las líneas de un pedido y respaldar el borrado en cascada desde `orders`. `order_lines_kind_check` exige presentación y ausencia de botella de decants, ml y paquete en las líneas de botella; exige identificador de botella, ml positivos y cantidad 1 en las líneas de decant. La apertura y disponibilidad de la botella se validan al reservar con el adaptador, no con ese `CHECK`. Política `order_lines_business_isolation`, habilitada y forzada.
@@ -695,6 +760,8 @@ Cada fila es un intento de cobro de un pedido o de un paquete de decants. La int
 - `fn_payment_business(gateway, referencia)` responde la tienda de una referencia del proveedor (`provider_reference`, `checkout_reference` o `capture_reference`) antes de fijar una tienda, para el aviso que no trae la que Archivum envió con el cobro. Es `SECURITY DEFINER`, lee por `payments_definer_read` y solo devuelve el identificador de la tienda.
 - ONVO recibe el principal multiplicado por 100 en su API; ese formato de transporte no cambia que `charged_amount` en CRC guarde colones enteros. PayPal recibe texto decimal USD y la base conserva centavos y el tipo de cambio aplicado. Las conversiones viven en los adaptadores.
 
+- `confirmed_at` (`timestamptz`, opcional) guarda cuándo se confirmó el cobro. Lo llena una sola vez el trigger `trg_payments_confirmed_at`, porque `updated_at` vuelve a cambiar con un reembolso posterior ([#139](https://github.com/JAguilar4k/ArchivumParfums-Hexagonal/issues/139)).
+
 ### refunds
 
 Cada fila asigna parte de un pago confirmado a una devolución del pedido o de una línea no disponible. La solicitud es durable y no mueve dinero hasta que el proveedor confirma el resultado.
@@ -716,6 +783,8 @@ Cada fila asigna parte de un pago confirmado a una devolución del pedido o de u
 Llaves únicas: `id` y `(id, business_id)`. Índice `(business_id, status)`. Política `refunds_business_isolation`, habilitada y forzada. `PaymentRefundRequests` asigna pagos bajo bloqueo para que devoluciones pendientes o confirmadas no superen el principal, y `RefundPayment` bloquea el pago antes de contar sus devoluciones pendientes ([#97](https://github.com/JAguilar4k/ArchivumParfums-Hexagonal/issues/97)). `RequestRefundJob` persiste `attempted_at` y `charged_amount` antes del HTTP, fuera de la transacción de la operación que registró la devolución, conserva la referencia en una transacción propia y aplica la devolución al pago y al pedido en una última transacción, con un `UPDATE` condicionado a `status = 'pending'`. Con ONVO, una respuesta perdida sin referencia queda pendiente para que una persona la revise y ningún trabajo repite ese POST; con PayPal, los reintentos del trabajo lo repiten con el mismo `PayPal-Request-Id`, y PayPal responde la devolución que ya creó. Una devolución con referencia que sigue pendiente se confirma con el aviso de PayPal o con la conciliación.
 
 En PayPal, `charged_amount` sale de convertir el total acumulado de las devoluciones del pago con el tipo de cambio del pago original y restar lo que ya salió, así la suma de las devoluciones nunca pasa de `payments.charged_amount`. Por eso se guarda al intentar y no se recalcula después. La migración de [#97](https://github.com/JAguilar4k/ArchivumParfums-Hexagonal/issues/97) llenó la columna de las devoluciones en CRC ya intentadas con su `amount`.
+
+`confirmed_at` (`timestamptz`, opcional) guarda cuándo se confirmó la devolución y lo llena el trigger `trg_refunds_confirmed_at` ([#139](https://github.com/JAguilar4k/ArchivumParfums-Hexagonal/issues/139)).
 
 ### webhook_events
 
@@ -763,17 +832,139 @@ Bitácora inalterable de cambios sensibles ([#113](https://github.com/JAguilar4k
 
 ### customer_notice_attempts
 
-Registro de intentos de confirmación por WhatsApp ([#166](https://github.com/JAguilar4k/ArchivumParfums-Hexagonal/issues/166)). El trabajo inserta una fila antes de contactar al proveedor. La llave única hace que repetir el trabajo conserve un solo intento (R46), incluso si se perdió la respuesta del proveedor.
+Registro de intentos de aviso por WhatsApp ([#166](https://github.com/JAguilar4k/ArchivumParfums-Hexagonal/issues/166)) y por correo ([#161](https://github.com/JAguilar4k/ArchivumParfums-Hexagonal/issues/161)). El trabajo de WhatsApp inserta una fila antes de contactar al proveedor; el de correo, en la misma transacción del envío, así un envío que falla se puede repetir. La llave única hace que repetir el trabajo conserve un solo intento (R46), incluso si se perdió la respuesta del proveedor.
 
 | Columna | Tipo | Notas |
 | --- | --- | --- |
 | `id` | `uuid` | Llave primaria con `uuidv7()` |
 | `business_id` | `uuid` | Referencia a `businesses.id` con borrado en cascada |
-| `notice_type` | `varchar(40)` | `order_placed` o `appointment_booked` (`customer_notice_attempts_notice_type_check`) |
+| `notice_type` | `varchar(40)` | `order_placed`, `appointment_booked`, `appointment_reminder_first`, `appointment_reminder_second`, `order_ready`, `waitlist_offer` o `payment_succeeded` (`customer_notice_attempts_notice_type_check`) |
 | `reference_id` | `uuid` | Identificador del pedido o la cita que originó el aviso |
+| `channel` | `varchar(16)` | `whatsapp` (por defecto) o `mail` (`customer_notice_attempts_channel_check`) |
 | `created_at` | `timestamptz` | Momento en que se registró el intento |
 
-Llave única por `(business_id, notice_type, reference_id)`. La política `customer_notice_attempts_business_isolation` aplica seguridad a nivel de fila forzada. La referencia identifica el aviso a efectos de idempotencia y el registro no guarda teléfonos ni mensajes.
+Llave única por `(business_id, notice_type, reference_id, channel)`. La política `customer_notice_attempts_business_isolation` aplica seguridad a nivel de fila forzada. La referencia identifica el aviso a efectos de idempotencia y el registro no guarda teléfonos ni mensajes.
+
+### customer_notifications
+
+Avisos que el cliente lee en la app ([#161](https://github.com/JAguilar4k/ArchivumParfums-Hexagonal/issues/161)). La llave única `(business_id, notice_type, reference_id)` deja un solo aviso aunque su trabajo se repita (R46).
+
+| Columna | Tipo | Notas |
+| --- | --- | --- |
+| `id` | `uuid` | Llave primaria con `uuidv7()` |
+| `business_id` | `uuid` | Referencia a `businesses.id` con borrado en cascada |
+| `customer_id` | `uuid` | Llave foránea compuesta a `customers(id, business_id)` con borrado en cascada |
+| `notice_type` | `varchar(40)` | Los mismos tipos de `customer_notice_attempts` (`customer_notifications_notice_type_check`) |
+| `reference_id` | `uuid` | Pedido, cita o entrada que originó el aviso |
+| `title`, `body` | `varchar(150)`, `text` | El texto en español, como salió |
+| `read_at` | `timestamptz` | Cuándo lo leyó el cliente; nulo si no lo ha leído |
+| `created_at` | `timestamptz` | Cuándo se dejó el aviso |
+
+Llave única además por `(id, business_id)` e índice `(business_id, customer_id, created_at)`. La política `customer_notifications_business_isolation` aplica seguridad a nivel de fila forzada.
+
+La política `customer_notifications_definer_read` permite al dueño del esquema leer la tabla al resolver la tienda de un aviso propio con `fn_customer_resource_business` (#164).
+
+### Tablas de Laravel Pulse
+
+Las tablas de observabilidad de [#180](https://github.com/JAguilar4k/ArchivumParfums-Hexagonal/issues/180) conservan la estructura e índices del paquete para PostgreSQL. Cada tabla tiene `id bigint` autoincremental como llave primaria, `type varchar(255)`, `key text` y `key_hash uuid` generado a partir de `md5(key)`. No tienen llaves foráneas ni restricciones `CHECK`.
+
+| Tabla | Otras columnas | Llaves únicas e índices |
+|---|---|---|
+| `pulse_values` | `timestamp integer`, `value text` | Única por `(type, key_hash)`. Índices por `timestamp` y `type`. |
+| `pulse_entries` | `timestamp integer`, `value bigint` opcional | Índices por `timestamp`, `type`, `key_hash` y `(timestamp, type, key_hash, value)`. |
+| `pulse_aggregates` | `bucket integer`, `period integer`, `aggregate varchar(255)`, `value numeric(20,2)`, `count integer` opcional | Única por `(bucket, period, type, aggregate, key_hash)`. Índices por `(period, bucket)`, `type` y `(period, type, aggregate, bucket)`. |
+
+Son tablas globales sin `business_id` ni políticas de fila. Los privilegios predeterminados del esquema permiten a `archivum_app` acceder a sus filas y secuencias. Las métricas se consultan desde el panel protegido de operación.
+### waitlist_entries
+
+Inscripciones a la lista de espera de un servicio, con la fecha local de la tienda y el registro de la cita ofrecida.
+
+| Columna | Tipo | Notas |
+| --- | --- | --- |
+| `id` | `uuid` | Llave primaria con `uuidv7()` |
+| `business_id` | `uuid` | Referencia a `businesses.id` con borrado en cascada |
+| `service_id` | `uuid` | Servicio solicitado |
+| `customer_id` | `uuid` | Cliente inscrito |
+| `date` | `date` | Fecha local solicitada |
+| `time_window` | `varchar(20)` | Nulo, `morning`, `afternoon` o `night` |
+| `member_id` | `uuid` | Persona preferida, opcional |
+| `status` | `varchar(20)` | `waiting` por defecto, `offered`, `accepted`, `expired` o `cancelled` |
+| `offered_appointment_id` | `uuid` | Cita ofrecida, cuando corresponde al estado |
+| `offer_expires_at` | `timestamptz` | Vencimiento de la oferta, cuando corresponde al estado |
+| `created_at` | `timestamptz` | Momento de inscripción, con la fecha y hora actuales por defecto |
+
+- Las llaves foráneas de servicio, cliente, persona y cita incluyen `business_id` y apuntan a `(id, business_id)` de `services`, `customers`, `members` y `appointments`, respectivamente. La llave única `(business_id, offered_appointment_id)` permite que cada cita se ofrezca a una sola entrada.
+- `appointments.waitlist_entry_id` es un UUID opcional que referencia la entrada de origen mediante `(waitlist_entry_id, business_id)` hacia `waitlist_entries (id, business_id)`. Al registrar una oferta, la aplicación inserta la cita con esa referencia y guarda su identidad en `offered_appointment_id` en la misma transacción.
+- `waitlist_entries_time_window_check` y `waitlist_entries_status_check` limitan los valores de ambas columnas. `waitlist_entries_offered_appointment_id_check` exige ambas columnas de la oferta en `offered` y `accepted`, y ambas nulas en `waiting` y `cancelled`. En `expired` ambas admiten cualquier nulabilidad.
+- El índice único parcial `waitlist_entries_active_customer_service_date_unique` abarca `(business_id, customer_id, service_id, date)` en `waiting` y `offered`. El índice `waitlist_entries_queue_index` abarca `(business_id, service_id, date, status, created_at)`. Se lee la fila en orden de `created_at`, con `id` como desempate.
+- `waitlist_entries_business_isolation` aplica RLS habilitada y forzada. Tanto `USING` como `WITH CHECK` comparan `business_id` con `NULLIF(current_setting('app.business_id', true), '')::uuid`. El rol de aplicación recibe los privilegios predeterminados del esquema.
+- `waitlist_entries_definer_read` solo da lectura al dueño del esquema para que `fn_customer_resource_business` resuelva la tienda de una entrada de `/api/v1/cuenta`.
+
+Las cinco tablas de compras usan `id` UUID v7, `business_id` con borrado en cascada al eliminar la tienda, la llave única `(id, business_id)`, y `created_at` y `updated_at` en `timestamptz`. Cada política `<tabla>_business_isolation` usa RLS habilitada y forzada con `business_id = NULLIF(current_setting('app.business_id', true), '')::uuid` en `USING` y `WITH CHECK`.
+
+### suppliers
+
+| Columna | Tipo | Notas |
+| --- | --- | --- |
+| `name` | `varchar(150)` | Único junto con `business_id` |
+| `contact_name` | `varchar(150)` | Opcional |
+| `phone` | `varchar(32)` | Opcional |
+| `email` | `varchar(254)` | Opcional |
+| `lead_time_days` | `integer` | Valor fijo por defecto de 21 días. `suppliers_lead_time_days_check` impide valores negativos |
+| `notes` | `text` | Opcional |
+| `is_active` | `boolean` | Activo por defecto. La desactivación conserva la fila y sus referencias |
+
+### supplier_prices
+
+| Columna | Tipo | Notas |
+| --- | --- | --- |
+| `supplier_id` | `uuid` | Referencia compuesta a `suppliers` |
+| `perfume_variant_id` | `uuid` | Referencia compuesta a `perfume_variants` |
+| `cost` | `integer` | Colones enteros. `supplier_prices_cost_check` exige un valor no negativo |
+| `supplier_sku` | `varchar(255)` | Código opcional del proveedor |
+
+La llave única `(business_id, supplier_id, perfume_variant_id)` permite un costo por presentación de cada proveedor. El índice `(business_id, perfume_variant_id, cost)` permite buscar el menor costo de una presentación en la tienda.
+
+### catalog_imports
+
+| Columna | Tipo | Notas |
+| --- | --- | --- |
+| `supplier_id` | `uuid` | Referencia compuesta a `suppliers` |
+| `file_path` | `varchar(255)` | Ruta del archivo importado |
+| `status` | `varchar(20)` | `catalog_imports_status_check` admite `previewed` (por defecto) y `confirmed` |
+| `column_mapping` | `jsonb` | Relación entre columnas del archivo y campos del catálogo |
+| `preview_rows` | `jsonb` | Filas normalizadas y operaciones previstas al revisar el archivo. Se conserva tras confirmar. Las importaciones anteriores a la migración quedan con una lista vacía |
+| `stats` | `jsonb` | Resumen de la importación |
+| `errors` | `jsonb` | Errores por fila |
+| `created_by` | `uuid` | Cuenta de `users` que subió el archivo. Queda nula si se elimina la cuenta |
+
+Los documentos JSON guardan la vista previa y su resultado, cuya estructura depende de las columnas y filas de cada archivo.
+
+### purchase_orders
+
+| Columna | Tipo | Notas |
+| --- | --- | --- |
+| `supplier_id` | `uuid` | Referencia compuesta a `suppliers` |
+| `status` | `varchar(20)` | `purchase_orders_status_check` admite `draft` (por defecto), `sent`, `paid`, `received` y `cancelled` |
+| `total_cost` | `integer` | Suma de cantidad por costo unitario de las líneas, en colones. `purchase_orders_total_cost_check` impide valores negativos |
+| `paid` | `integer` | Monto registrado en colones, 0 por defecto. `purchase_orders_paid_check` impide valores negativos |
+| `sent_at`, `expected_at`, `received_at` | `timestamptz` | Opcionales. La fecha esperada se fija con la fecha de envío y el plazo del proveedor en la zona horaria de la tienda |
+| `invoice_reference` | `varchar(255)` | Referencia opcional del pago registrado |
+| `notes` | `text` | Opcional |
+
+El total se guarda como resumen de los costos congelados de las líneas para consultar los saldos. El índice `(business_id, supplier_id, status)` permite agrupar las órdenes por proveedor y estado.
+
+### purchase_order_lines
+
+| Columna | Tipo | Notas |
+| --- | --- | --- |
+| `purchase_order_id` | `uuid` | Referencia compuesta a `purchase_orders`, con borrado en cascada |
+| `perfume_variant_id` | `uuid` | Referencia compuesta a `perfume_variants` |
+| `quantity` | `integer` | `purchase_order_lines_quantity_check` exige una cantidad positiva |
+| `unit_cost` | `integer` | Costo congelado en colones. `purchase_order_lines_unit_cost_check` impide valores negativos |
+| `received_quantity` | `integer` | 0 por defecto. `purchase_order_lines_received_quantity_check` exige un valor entre 0 y la cantidad pedida |
+
+Todas las referencias compuestas usan la identidad del recurso junto con `business_id`. La migración agrega también `order_lines (purchase_order_line_id, business_id)` hacia `purchase_order_lines (id, business_id)`, y retira esa llave antes de eliminar las tablas al revertirse.
 
 ## Tablas previstas
 
@@ -782,8 +973,6 @@ Existen en el diagrama, pero su detalle llega en el pull request de la migració
 | Grupo | Tablas | Llega con |
 |---|---|---|
 | Citas | `appointments`, `appointment_perfumes`, `appointment_reminders` | [#59](https://github.com/JAguilar4k/ArchivumParfums-Hexagonal/issues/59) (M09) |
-| Lista de espera | `waitlist_entries` | M19 |
-| Proveedores | `suppliers`, `supplier_prices`, `catalog_imports`, `purchase_orders`, `purchase_order_lines` | M23 |
 
 ## Verificación de las formas normales
 
@@ -804,6 +993,7 @@ Se revisa tabla por tabla. Una dependencia funcional `A → B` significa que A d
 | `business_hours` | Un tramo por fila: un día con varios tramos tiene varias filas, no una lista de horas | Llave de una sola columna | El día, la apertura y el cierre describen el tramo. Nada de la tienda se copia aquí |
 | `staff_schedules` | Un tramo de una persona por fila | Llave de una sola columna | El día, el inicio y el fin describen el tramo de esa persona. Nada del miembro se copia aquí; `business_id` se repite por la llave foránea compuesta, como se justifica abajo |
 | `schedule_blocks` | Un bloqueo con un solo rango por fila | Llave de una sola columna | El rango, el motivo, el origen y el identificador externo describen el bloqueo. Un `member_id` nulo significa toda la tienda y no copia ningún dato de ella |
+| `waitlist_entries` | Una inscripción por fila | Llave de una sola columna, con `(id, business_id)` para la referencia compuesta de citas | La fecha, las preferencias, el estado y el vencimiento describen la inscripción y su oferta. Servicio, cliente, persona y cita se guardan por referencia |
 | `decant_bottles` | Una botella física y sus ml enteros por fila | Llave de una sola columna; `(id, business_id)` permite referencias de la misma tienda | Capacidad, fecha y notas describen la botella; `remaining_ml` y `reserved_ml` son la excepción de concurrencia justificada abajo |
 | `decant_movements` | Un movimiento por fila, sin una lista de movimientos en la botella | Llave de una sola columna | Tipo, ml, fecha, motivo y referencias describen ese movimiento; no se copia el nombre del autor |
 | `decant_pack_plans` | Una oferta por fila | Llave de una sola columna | Nombre, cantidades, precio, vigencia, tope y estado describen la oferta |
@@ -815,6 +1005,12 @@ Se revisa tabla por tabla. Una dependencia funcional `A → B` significa que A d
 | `refunds` | Una asignación de devolución por fila | Llave de una sola columna | Importe, intento, referencia y resultado pertenecen a la devolución; pago y línea se referencian con su tienda |
 | `webhook_events` | Un evento por fila; `payload` conserva el documento externo como una unidad | Llave de una sola columna y candidata `(gateway, event_id)` | Tipo, cuerpo, resultado, error y fecha de procesamiento describen el evento; su alcance global se justifica abajo |
 | `customer_notice_attempts` | Un intento por fila | `id` identifica la fila y `(business_id, notice_type, reference_id)` identifica el aviso | La fecha registra el intento; la fila no copia datos del cliente ni del recurso |
+| `pulse_values`, `pulse_entries`, `pulse_aggregates` | Un valor, una observación o un agregado por fila | `id` identifica la fila y las llaves del paquete identifican los valores y agregados actualizables | Pulse materializa agregados y guarda el hash derivado de `key` para indexarlo |
+| `suppliers` | Un proveedor por fila | `id` y `(business_id, name)` identifican al proveedor | Contacto, plazo, notas y actividad describen al proveedor |
+| `supplier_prices` | Un costo y un SKU por fila | `id` y `(business_id, supplier_id, perfume_variant_id)` identifican el costo | Costo y SKU describen la oferta del proveedor para esa presentación |
+| `catalog_imports` | Una importación por fila, con el mapeo y sus resultados como documentos | Llave de una sola columna | Archivo, estado, documentos y autor describen la importación |
+| `purchase_orders` | Una orden por fila y sus líneas en otra tabla | Llave de una sola columna | Estado, fechas, monto registrado y referencia describen la orden. El total se justifica abajo |
+| `purchase_order_lines` | Una presentación pedida por línea | Llave de una sola columna | Cantidades y costo congelado describen la línea de compra |
 
 Las tablas previstas se revisan contra esta misma tabla cuando se crean.
 
@@ -839,6 +1035,8 @@ Cada una se aparta de la 3FN o de la regla de llaves con una razón. Las cuatro 
 | `businesses.settings` es un `jsonb` | Guarda los ajustes por tienda (sección 10 de la especificación). Cada ajuste se lee y se escribe entero y ninguno se consulta ni se une con otras tablas; un `CHECK` exige que sea un objeto. Si un ajuste necesitara consultarse o validarse por columna, se promueve a columna |
 | `personal_access_tokens.id` es `bigint` y no `uuid` | La tabla es de Sanctum: el token que recibe el cliente tiene la forma `<id>\|<secreto>` y Sanctum busca la fila por ese número. No es un identificador del negocio. Su dueño sí se identifica con un `uuid` (`tokenable_id`) |
 | `personal_access_tokens` no tiene llave foránea a `users` | Sanctum define la relación polimórfica `tokenable_type`/`tokenable_id`. Un token cuya cuenta ya no existe no autentica a nadie |
+| `catalog_imports.column_mapping`, `preview_rows`, `stats`, `errors` | Los documentos guardan la configuración, la vista previa y el resultado de la importación como unidades de lectura |
+| `purchase_orders.total_cost` se calcula a partir de las líneas | Conserva el total de los costos congelados y facilita consultar el saldo por proveedor |
 
 ### Excepciones previstas por la especificación
 
@@ -860,18 +1058,15 @@ Las columnas de la sección 7 que guardan un valor calculable se justifican, o s
 | `members_user_id_foreign` | `members` | `users` no pertenece a ninguna tienda: una llave compuesta con `business_id` no tendría a qué apuntar |
 | `customers_user_id_foreign` | `customers` | Igual: la cuenta no pertenece a una tienda; el mismo cliente tiene una ficha en cada tienda donde opera |
 | `decant_movements_user_id_foreign` | `decant_movements` | El autor es una cuenta global `users`; la botella y la línea referenciadas sí se protegen por llaves compuestas con `business_id` |
-
-Las siguientes entran a la lista cuando se crea su tabla, con el mismo motivo: `users` no pertenece a ninguna tienda.
-
-| Llave | Llega con |
-|---|---|
-| `catalog_imports.created_by` | M23 |
+| `catalog_imports_created_by_foreign` | `catalog_imports` | La cuenta que sube el archivo pertenece a `users`. El proveedor referenciado queda ligado a la tienda con una llave compuesta |
 
 `payments.recorded_by` referencia al miembro de la tienda mediante `(recorded_by, business_id)` y no necesita una excepción a esta regla.
 
 ## Excepciones de la seguridad a nivel de fila
 
 Cuatro tablas del modelo de negocio no tienen política porque no tienen `business_id`: `businesses` (cada fila es una tienda), `users` (una cuenta puede ser cliente de varias tiendas), `personal_access_tokens` (el token pertenece a la cuenta) y `webhook_events` (recepción global de eventos todavía sin tienda resuelta). La razón y el mecanismo completos están en [database.md](database.md#excepciones).
+
+Las tres tablas de Pulse registran métricas de toda la plataforma. El acceso al panel se protege por HTTPS con credenciales de operación. [Tablas de Laravel Pulse](#tablas-de-laravel-pulse).
 
 `decant_movements` sí tiene `business_id` y RLS forzado. Su excepción es de permisos: usa políticas separadas de lectura e inserción para conservar el historial, en lugar de una política `ALL`. `orders` y `payments` agregan una política de lectura para el dueño del esquema; la aplicación sigue sin poder usarla, y las funciones `SECURITY DEFINER` comprueban la propiedad del recurso por la cuenta autenticada antes de devolver su tienda.
 
@@ -893,13 +1088,16 @@ Un pull request que agrega una migración con una tabla:
 `blocked_until` (el fin más el margen del servicio). El estado es uno de `held`, `confirmed`, `cancelled`, `completed`,
 `no_show` o `expired`, y una cita `held` exige `hold_expires_at`; `cancelled_at` y `cancel_reason` llegan con [#66](https://github.com/JAguilar4k/ArchivumParfums-Hexagonal/issues/66).
 `appointment_perfumes` guarda los perfumes que se van a probar, uno por perfume y cita, con el `business_id` de la cita.
+Una cita originada en la lista de espera guarda `waitlist_entry_id` con la referencia compuesta que se describe en [waitlist_entries](#waitlist_entries).
 
 La restricción `appointments_member_slot_exclusion` impide que una persona tenga dos citas activas (`held` o `confirmed`)
 cuyos rangos `[starts_at, blocked_until)` se crucen. Al ser un rango semiabierto, una cita puede empezar justo cuando
 termina el margen de la anterior. `blocked_until` se guarda en lugar de calcularse para que la restricción no dependa de
 la duración ni del margen vigentes del servicio.
 
-Las dos tablas tienen su política `<tabla>_business_isolation`, habilitada y forzada. Desde [#64](https://github.com/JAguilar4k/ArchivumParfums-Hexagonal/issues/64), `appointments_definer_read`
+`appointment_reminders` guarda los recordatorios de cada cita ([#162](https://github.com/JAguilar4k/ArchivumParfums-Hexagonal/issues/162)): `type` es `first` o `second` (`appointment_reminders_type_check`), `send_at` es la hora a la que sale, `send_until` es hasta cuándo puede salir tarde y `sent_at` queda nulo hasta que se entrega a los avisos. Hay uno por cita y tipo, y `(appointment_id, business_id)` apunta a la cita de la misma tienda. El índice parcial `appointment_reminders_due_idx` cubre los que faltan por enviar. Tiene su política `appointment_reminders_business_isolation`, habilitada y forzada.
+
+Las otras dos tablas tienen su política `<tabla>_business_isolation`, habilitada y forzada. Desde [#64](https://github.com/JAguilar4k/ArchivumParfums-Hexagonal/issues/64), `appointments_definer_read`
 da solo lectura al dueño del esquema, igual que `orders_definer_read`, para que la rama `appointment` de
 `fn_customer_resource_business` resuelva la tienda de una cita cuando su cliente autenticado todavía no tiene contexto
 (`GET /api/v1/cuenta/citas/{cita}`): la función une la cita con su ficha de `customers` por `customer_id` y

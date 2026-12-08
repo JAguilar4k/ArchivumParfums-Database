@@ -19,13 +19,14 @@ La aplicación nunca se conecta con el rol dueño de las tablas.
 |---|---|---|---|---|
 | `archivum_owner` | `pgsql_admin` | `DB_ADMIN_USERNAME`, `DB_ADMIN_PASSWORD` | Es dueño de las dos bases y ejecuta las migraciones | No atiende peticiones |
 | `archivum_app` | `pgsql` (por defecto) y `pgsql_locks` | `DB_USERNAME`, `DB_PASSWORD` | Lee y escribe filas | Crear, alterar o borrar tablas; no es superusuario ni tiene `BYPASSRLS`, `CREATEDB` ni `CREATEROLE` |
+| `archivum_maintenance` | `pgsql_maintenance` | `DB_MAINTENANCE_USERNAME`, `DB_MAINTENANCE_PASSWORD` | Con `BYPASSRLS`, lee `orders`, `payments`, `refunds`, `decant_packs`, `appointments`, `waitlist_entries` y `appointment_reminders` de todas las tiendas | Escribir; leer `users`, `customers` ni ninguna otra tabla; crear objetos |
 
 `pgsql_locks` entra con el mismo rol a la misma base, en una sesión propia: la usan solo los bloqueos de la caché en `cache_locks`, como la clave de un trabajo único ([#156](https://github.com/JAguilar4k/ArchivumParfums-Hexagonal/issues/156)). PostgreSQL anula toda la transacción cuando falla el `INSERT` con que Laravel intenta tomar un bloqueo que ya existe, así que el bloqueo nunca comparte la conexión de la transacción de una operación.
 
-El script `roles.sql` crea los dos roles y las dos bases, le quita a `PUBLIC` todo permiso sobre ellas y le da a `archivum_app` solo `CONNECT`. Desde la raíz de este repositorio, lo ejecuta una sola vez por servidor un superusuario, con las contraseñas como variables de `psql`:
+El script `roles.sql` crea los tres roles y las dos bases, le quita a `PUBLIC` todo permiso sobre ellas y le da a `archivum_app` y a `archivum_maintenance` solo `CONNECT`. Desde la raíz de este repositorio, lo ejecuta una sola vez por servidor un superusuario, con las contraseñas como variables de `psql`:
 
 ```bash
-psql -U postgres -v owner_password='…' -v app_password='…' -f roles.sql
+psql -U postgres -v owner_password='…' -v app_password='…' -v maintenance_password='…' -f roles.sql
 ```
 
 En desarrollo no hace falta ejecutarlo a mano: `composer install` llama a `php artisan archivum:install`, que hace lo mismo con el superusuario y deja contraseñas generadas en `.env` ([#215](https://github.com/JAguilar4k/ArchivumParfums-Hexagonal/issues/215)). El script queda para los servidores donde no corre esa instalación de desarrollo.
@@ -40,7 +41,11 @@ La primera migración, `0001_01_01_000000_grant_privileges_to_the_application_ro
 
 La separación importa por la seguridad a nivel de fila. En PostgreSQL los superusuarios y los roles con `BYPASSRLS` no pasan por las políticas, y el dueño de una tabla tampoco, salvo que la tabla las fuerce. Las tablas de una tienda las fuerzan ([#32](https://github.com/JAguilar4k/ArchivumParfums-Hexagonal/issues/32)), pero la aplicación igual se conecta con un rol que no es dueño ni tiene `BYPASSRLS` (R55): el aislamiento entre tiendas no depende de una sola línea de una migración.
 
-Un tercer rol, de mantenimiento, llega con [#157](https://github.com/JAguilar4k/ArchivumParfums-Hexagonal/issues/157) para las tareas que recorren todas las tiendas.
+### Por qué el rol de mantenimiento solo lee
+
+El barrido que corre cada minuto ([#160](https://github.com/JAguilar4k/ArchivumParfums-Hexagonal/issues/160)) tiene que encontrar lo vencido de todas las tiendas, y las políticas de fila solo dejan ver una. `archivum_maintenance` las salta, pero solo con `SELECT`: cada cambio lo aplica un trabajo de la cola que se conecta con `archivum_app` y fija su tienda, así que ninguna escritura salta las políticas. La API nunca usa esta conexión; `MaintenanceConnectionTest` lo comprueba.
+
+`ALTER DEFAULT PRIVILEGES` no incluye a este rol: la migración que cree una tabla que recorra una tarea le da su `GRANT SELECT`. En una base creada antes de [#16](https://github.com/JAguilar4k/ArchivumParfums-Database/issues/16) el rol no existe; las migraciones lo saltan y el barrido no hace nada hasta que un superusuario lo cree, le dé los permisos y `.env` tenga `DB_MAINTENANCE_PASSWORD`.
 
 ## Migraciones
 
@@ -83,6 +88,18 @@ El constructor de esquemas de Laravel no cubre funciones, procedimientos, trigge
 | Vista materializada | `mv_` | Índice único para refrescar con `CONCURRENTLY`; se consulta a través de una vista |
 | Política | `<tabla>_business_isolation` | Una por tabla de una tienda, con la misma expresión, `business_id = NULLIF(current_setting('app.business_id', true), '')::uuid`, en `USING` y `WITH CHECK` |
 | Política de lectura | `<tabla>_definer_read` | `FOR SELECT TO archivum_owner USING (true)`, solo en las tablas que lee una función `SECURITY DEFINER` |
+
+### Vistas de los reportes
+
+Todas llevan `security_invoker = true`: con el rol de la aplicación solo suman las filas de la tienda de la transacción.
+
+| Vista | Una fila por | Qué suma |
+|---|---|---|
+| `v_daily_revenue` | Tienda, día local y pasarela | `collected`: los pagos `succeeded`, `partially_refunded` y `refunded` el día en que se confirmaron. `refunded`: las devoluciones `succeeded` el día en que se confirmaron. Todo en colones, también con PayPal ([#139](https://github.com/JAguilar4k/ArchivumParfums-Hexagonal/issues/139)) |
+| `v_perfume_sales` | Tienda, perfume y día local del pedido | `bottles`, `decants` y `decant_ml` de los pedidos `confirmed`, `ordered`, `ready` y `delivered`, sin las líneas `unavailable` ni `released`. Los decants canjeados con un paquete también cuentan ([#140](https://github.com/JAguilar4k/ArchivumParfums-Hexagonal/issues/140)) |
+| `v_supplier_purchase_balances` | Tienda y proveedor | `incoming_orders`: las órdenes `sent` y `paid`. `paid`: lo pagado de las `paid` y `received`. `payable`: lo que falta pagar de las `sent`. Las `draft` y `cancelled` no cuentan ([#178](https://github.com/JAguilar4k/ArchivumParfums-Hexagonal/issues/178)) |
+
+El día local sale de `businesses.timezone`. `fn_keep_confirmed_at`, con los triggers `trg_payments_confirmed_at` y `trg_refunds_confirmed_at`, guarda en `confirmed_at` el momento en que un pago o una devolución se confirma.
 
 ## Extensiones
 
@@ -148,7 +165,7 @@ Hay preguntas que se responden antes de saber la tienda: al ingresar, de qué ti
 
 Las cuatro son `SECURITY DEFINER` con `search_path` vacío y nombres calificados, propiedad de `archivum_owner` y con `EXECUTE` solo para `archivum_app`. Devuelven identificadores y el rol, nunca filas completas. Como `FORCE` también somete a `archivum_owner`, las tablas que consultan agregan la política de solo lectura `<tabla>_definer_read`, `FOR SELECT TO archivum_owner USING (true)`; `archivum_app` sigue sin ver filas sin tienda.
 
-`fn_customer_resource_business` acepta una lista cerrada de tipos y rechaza cualquier otro con el SQLSTATE `22023`. Conoce `customer`, la ficha del cliente en una tienda, y los recursos que cada esquema le agregó junto con el enum `CustomerResourceType` y `CustomerBusinessContext::RESOURCES`: `order` con [#78](https://github.com/JAguilar4k/ArchivumParfums-Hexagonal/issues/78), `payment` con [#88](https://github.com/JAguilar4k/ArchivumParfums-Hexagonal/issues/88) y `appointment` con [#64](https://github.com/JAguilar4k/ArchivumParfums-Hexagonal/issues/64). Cada tabla que la función lee lleva su política `<tabla>_definer_read`. El mecanismo está registrado en el [ADR 0011](https://github.com/JAguilar4k/ArchivumParfums-Hexagonal/blob/main/docs/adr/0011-customer-routes-resolve-the-business-through-definer-functions.md).
+`fn_customer_resource_business` acepta una lista cerrada de tipos y rechaza cualquier otro con el SQLSTATE `22023`. Conoce `customer`, la ficha del cliente en una tienda, y los recursos que cada esquema le agregó junto con el enum `CustomerResourceType` y `CustomerBusinessContext::RESOURCES`: `order` con [#78](https://github.com/JAguilar4k/ArchivumParfums-Hexagonal/issues/78), `payment` con [#88](https://github.com/JAguilar4k/ArchivumParfums-Hexagonal/issues/88), `appointment` con [#64](https://github.com/JAguilar4k/ArchivumParfums-Hexagonal/issues/64), `waitlist_entry` con [#151](https://github.com/JAguilar4k/ArchivumParfums-Hexagonal/issues/151) y `notice` con [#164](https://github.com/JAguilar4k/ArchivumParfums-Hexagonal/issues/164). Cada tabla que la función lee lleva su política `<tabla>_definer_read`. El mecanismo está registrado en el [ADR 0011](https://github.com/JAguilar4k/ArchivumParfums-Hexagonal/blob/main/docs/adr/0011-customer-routes-resolve-the-business-through-definer-functions.md).
 
 `php artisan migrate:fresh` borra las tablas pero no las funciones. Por eso cada migración elimina sus funciones antes de crearlas.
 

@@ -52,7 +52,7 @@ jobs:
           PGPASSWORD: postgres
         run: >-
           psql -h 127.0.0.1 -U postgres -v ON_ERROR_STOP=1
-          -v owner_password=owner-secret -v app_password=app-secret
+          -v owner_password=owner-secret -v app_password=app-secret -v maintenance_password=maintenance-secret
           -f roles.sql
 
       - name: Verify the database ownership and privileges
