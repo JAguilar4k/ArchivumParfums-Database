@@ -11,6 +11,8 @@ Toda tabla de una tienda lleva además `business_id` y su relación con `busines
 ```mermaid
 erDiagram
     businesses ||--o{ members : "emplea"
+    businesses ||--o{ business_roles : "define"
+    business_roles |o--o{ members : "se asigna a"
     businesses ||--o{ customers : "atiende a"
     businesses ||--o{ services : "ofrece"
     businesses ||--o{ business_hours : "abre en"
@@ -384,6 +386,22 @@ Cada fila es una cuenta de acceso: una persona del personal, un cliente o quien 
 
 Llaves candidatas: `id` y `email`. Sin política de fila: no tiene `business_id` y el ingreso busca la cuenta por su correo antes de saber la tienda.
 
+### business_roles
+
+Cada fila guarda un rol editable de una tienda. El rol Dueño se representa directamente en `members.role`.
+
+| Columna | Tipo | Regla |
+|---|---|---|
+| `id` | `uuid` | Llave primaria UUID v7, con `DEFAULT uuidv7()` |
+| `business_id` | `uuid` | Llave foránea a `businesses`, borrado en cascada |
+| `name` | `varchar(100)` | Índice único `business_roles_business_name_unique` sobre `(business_id, lower(name))` |
+| `abilities` | `text[]` | `business_roles_abilities_check` exige al menos un permiso asignable |
+| `created_at`, `updated_at` | `timestamptz` | Por defecto `now()` |
+
+- La llave `(id, business_id)` permite que las asignaciones validen también la tienda. PostgreSQL rechaza borrar un rol ocupado.
+- Los permisos asignables son `business:configure`, `catalog:manage`, `appointments:view-all`, `appointments:view-own`, `appointments:attendance`, `appointments:book-for-customer`, `orders:manage`, `payments:record`, `packs:manage` y `reports:view`.
+- Cada tienda recibe Colaborador con `appointments:view-own` y `appointments:attendance`. La política forzada `business_roles_business_isolation` aplica tanto a lecturas como a escrituras.
+
 ### members
 
 Cada fila es una persona del personal de una tienda, como dueño o colaborador (R54 y sección 3 de la especificación).
@@ -394,6 +412,7 @@ Cada fila es una persona del personal de una tienda, como dueño o colaborador (
 | `business_id` | `uuid` | Llave foránea a `businesses` (`members_business_id_foreign`), borrado en cascada |
 | `user_id` | `uuid` | Llave foránea a `users` (`members_user_id_foreign`), borrado en cascada; única (`members_user_id_unique`) |
 | `role` | `varchar(20)` | `members_role_check`: `owner` o `staff` |
+| `business_role_id` | `uuid` | Llave foránea `(business_role_id, business_id)` a `business_roles`. Obligatoria para `staff` y nula para `owner` |
 | `attends_appointments` | `boolean` | Por defecto `false`; quien atiende citas, sea dueño o colaborador |
 | `created_at`, `updated_at` | `timestamptz` | |
 
