@@ -33,7 +33,7 @@ En desarrollo no hace falta ejecutarlo a mano: `composer install` llama a `php a
 
 Las contraseñas nunca se versionan: quedan en el `.env` de cada integrante, que tampoco se versiona.
 
-La primera migración, `0001_01_01_000000_grant_privileges_to_the_application_role`, otorga al rol de la aplicación, con `ALTER DEFAULT PRIVILEGES`, lectura y escritura sobre toda tabla y secuencia que el dueño cree después. Ninguna tabla nueva necesita un paso manual. `DatabaseRolesTest` comprueba que `archivum_app` no tiene atributos elevados, no es dueño de ningún objeto, puede leer y escribir en toda tabla y no puede crear, alterar ni borrar tablas.
+La primera migración, `0001_01_01_000000_grant_privileges_to_the_application_role`, otorga al rol de la aplicación, con `ALTER DEFAULT PRIVILEGES`, lectura y escritura sobre toda tabla y secuencia que el dueño cree después. Cada migración puede limitar esos permisos para su tabla. `DatabaseRolesTest` comprueba los permisos de acceso del rol de la aplicación, sus atributos y la propiedad del esquema.
 
 ### Por qué las migraciones corren con `--database=pgsql_admin`
 
@@ -54,6 +54,10 @@ El barrido que corre cada minuto ([#160](https://github.com/JAguilar4k/ArchivumP
 - Cada migración tiene su `down()`. `MigrationReversibilityTest` revierte las migraciones una por una con `pgsql_admin` sobre la base de pruebas, comprueba que no queden tablas, vistas, tipos, funciones ni privilegios por defecto, las vuelve a aplicar y exige el mismo esquema que había. Falla si alguna migración no es reversible.
 - Las extensiones no se borran al revertir (ver [Extensiones](#extensiones)) y la prueba ignora sus objetos.
 - Un cambio que rompe la versión anterior del código se hace en dos despliegues: primero se expande el esquema y, cuando el código viejo ya no corre, se contrae.
+
+### Cotizaciones globales
+
+`daily_exchange_rates` guarda una cotización oficial del dólar por fecha para todas las tiendas. La tabla es global y carece de `business_id` y de políticas de fila. El comando horario usa la conexión por defecto con `archivum_app`. La migración limita ese rol a `SELECT` e `INSERT` para la tabla y `archivum_maintenance` carece de acceso.
 
 ## Convenciones del esquema
 

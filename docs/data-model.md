@@ -285,6 +285,14 @@ erDiagram
         uuid decant_pack_id FK
         uuid purchase_order_line_id FK
     }
+    daily_exchange_rates {
+        uuid id PK
+        date date UK
+        numeric sell
+        numeric buy
+        varchar source
+        timestamptz fetched_at
+    }
     payments {
         uuid id PK
         uuid business_id FK
@@ -727,6 +735,20 @@ Cada fila es una botella bajo pedido o un decant. El precio unitario es un hecho
 | `created_at`, `updated_at` | `timestamptz` | |
 
 Llaves únicas: `id` y `(id, business_id)`. Índice `(business_id, order_id)` para leer las líneas de un pedido y respaldar el borrado en cascada desde `orders`. `order_lines_kind_check` exige presentación y ausencia de botella de decants, ml y paquete en las líneas de botella; exige identificador de botella, ml positivos y cantidad 1 en las líneas de decant. La apertura y disponibilidad de la botella se validan al reservar con el adaptador, no con ese `CHECK`. Política `order_lines_business_isolation`, habilitada y forzada.
+
+### daily_exchange_rates
+
+Una cotización del BCCR publicada por Hacienda por día calendario de Costa Rica. La venta se usa para convertir cobros en PayPal.
+
+| Columna | Tipo | Regla |
+|---|---|---|
+| `id` | `uuid` | Llave primaria con `DEFAULT uuidv7()` |
+| `date` | `date` | Fecha única de publicación |
+| `sell`, `buy` | `numeric(15,6)` | Colones por dólar entre 0,000001 y 999 999 999,999999. Restricciones `daily_exchange_rates_sell_check` y `daily_exchange_rates_buy_check` |
+| `source` | `varchar(32)` | Origen de la cotización. `daily_exchange_rates_source_check` exige un valor no vacío |
+| `fetched_at` | `timestamptz` | Momento en que se guardó la cotización |
+
+La fecha identifica la cotización para todas las tiendas. La tabla carece de `business_id` y de políticas de fila. `payments.exchange_rate` conserva el valor con el que se creó cada cobro, incluido un posible respaldo manual de la tienda.
 
 ### payments
 
