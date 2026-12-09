@@ -45,6 +45,7 @@ El job `Database` comprueba la sintaxis PHP y los roles, la propiedad de las bas
 Codex escribió la migración de `business_roles` para los roles de la tienda ([#28](https://github.com/JAguilar4k/ArchivumParfums-Database/issues/28)) y su documentación, y Claude Code la revisó. Sus pruebas corren en el backend. Revisión del equipo pendiente.
 
 Codex escribió la migración de `daily_exchange_rates` y documentó su vigencia global y sus permisos ([backend #96](https://github.com/JAguilar4k/ArchivumParfums-Hexagonal/issues/96)). Revisión del equipo pendiente.
+Codex escribió la migración de `daily_exchange_rates` y documentó su vigencia global y sus permisos ([backend #395](https://github.com/JAguilar4k/ArchivumParfums-Hexagonal/issues/395)). Revisión del equipo pendiente.
 
 Codex escribió el rol de mantenimiento ([#16](https://github.com/JAguilar4k/ArchivumParfums-Database/issues/16)) y la migración de `appointment_reminders` ([JAguilar4k/ArchivumParfums-Hexagonal#162](https://github.com/JAguilar4k/ArchivumParfums-Hexagonal/issues/162)), y Claude Code los completó y documentó. Revisión del equipo pendiente.
 
