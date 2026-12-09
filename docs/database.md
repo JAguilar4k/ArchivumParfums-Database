@@ -59,6 +59,12 @@ El barrido que corre cada minuto ([#160](https://github.com/JAguilar4k/ArchivumP
 
 `daily_exchange_rates` guarda una cotización oficial del dólar por fecha para todas las tiendas. La tabla es global y carece de `business_id` y de políticas de fila. El comando horario usa la conexión por defecto con `archivum_app`. La migración limita ese rol a `SELECT` e `INSERT` para la tabla y `archivum_maintenance` carece de acceso.
 
+### Roles de la tienda
+
+`business_roles` aplica la política de fila de la tienda incluso para el dueño de la tabla. Para rellenar los datos, la migración fija `app.business_id` para cada tienda en la transacción, inserta su rol Colaborador y relaciona a sus colaboradores. El trigger `trg_seed_business_role` crea el rol inicial de las tiendas nuevas y recupera el ámbito anterior al terminar. Revertir la migración elimina las asignaciones de roles propios, cierra las sesiones de colaboradores y conserva todas las filas de personal con su clasificación de dueño o colaborador.
+
+La función `fn_member_business_for_session(uuid)` devuelve la tienda de una cuenta del personal, incluida una cuenta desactivada. La API usa ese identificador para fijar la tienda y bloquear los cambios de acceso antes de volver a leer el estado activo y los permisos. La función se ejecuta con `search_path` vacío y concede `EXECUTE` al rol de la aplicación.
+
 ## Convenciones del esquema
 
 | Tema | Convención |
