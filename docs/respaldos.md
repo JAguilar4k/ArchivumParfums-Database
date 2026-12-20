@@ -25,7 +25,18 @@ sudo -H -u postgres /usr/local/sbin/archivum-backup
 sudo -H -u postgres ls -l /var/backups/archivum
 ```
 
-El script verifica el índice con `pg_restore --list` y publica el archivo como `archivum-AAAAMMDD.dump`. Conserva 14 días de respaldos locales y elimina solo archivos `archivum-*.dump` más antiguos. Configurar la retención externa por separado en el destino privado. Si hay copia externa, confirmar que contiene el archivo del día.
+El script verifica el índice con `pg_restore --list` y publica el archivo como `archivum-AAAAMMDD.dump`. Conserva 14 días de respaldos locales y elimina solo archivos `archivum-*.dump` más antiguos. Si hay copia externa, confirmar que contiene el archivo del día.
+
+## Retención
+
+| Dónde | Días | Quién borra |
+| --- | ---: | --- |
+| VPS, `/var/backups/archivum` | 14 | `archivum-backup`, cada ejecución |
+| Destino externo privado | 30 | `archivum-backup`, con `rclone delete --min-age 30d` después de copiar el del día |
+
+La retención externa se puede cambiar con `BACKUP_REMOTE_RETENTION_DAYS` en `/etc/archivum/backup.env`; debe ser un entero mayor que cero. Si la copia falla, no se borra nada en el destino, así que nunca se queda sin el respaldo más reciente. Solo se borran archivos `archivum-*.dump`: no guardar otra cosa con ese nombre en el destino.
+
+Los 30 días son una decisión provisional del 19/12/2026, pendiente de revisión en el pull request. Definen cuánto tarda en desaparecer de los respaldos una cuenta eliminada con [Eliminar mi cuenta](https://github.com/JAguilar4k/ArchivumParfums-Hexagonal/issues/112): a lo sumo 30 días después de la eliminación. El aviso de privacidad debe decir ese plazo (Ley 8968).
 
 ## 2. Restaurar en una base nueva
 
