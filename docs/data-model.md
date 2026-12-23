@@ -446,12 +446,12 @@ Cada fila es la ficha que una cuenta recibe en cada tienda donde opera.
 
 ### personal_access_tokens
 
-La crea Laravel Sanctum. Cada fila es un token de acceso emitido para una cuenta.
+La crea Laravel Sanctum. Cada fila es un token de acceso emitido para una cuenta, o para el asistente de IA de una tienda (#187).
 
 | Columna | Tipo | Regla |
 |---|---|---|
 | `id` | `bigint` | Llave primaria autoincremental. Es la excepción a la llave `uuid` del proyecto: el token que recibe el cliente tiene la forma `<id>\|<secreto>` y Sanctum busca la fila por ese número |
-| `tokenable_type`, `tokenable_id` | `varchar`, `uuid` | Dueño del token (relación polimórfica); `tokenable_id` es `uuid` porque las cuentas tienen llave `uuid`; índice sobre ambas |
+| `tokenable_type`, `tokenable_id` | `varchar`, `uuid` | Dueño del token (relación polimórfica); `tokenable_id` es `uuid` porque las cuentas y las tiendas tienen llave `uuid`; índice sobre ambas |
 | `name` | `text` | Nombre del dispositivo |
 | `token` | `varchar(64)` | Único; hash del token, nunca el token |
 | `abilities` | `text` | Opcional |
@@ -459,7 +459,7 @@ La crea Laravel Sanctum. Cada fila es un token de acceso emitido para una cuenta
 | `expires_at` | `timestamptz` | Opcional, con índice |
 | `created_at`, `updated_at` | `timestamptz` | |
 
-Sin `business_id` ni política de fila: el token pertenece a la cuenta. Sin llave foránea hacia `users`, por ser polimórfica.
+Sin `business_id` ni política de fila: se lee antes de saber cuál es la tienda. Sin llave foránea hacia `users` ni `businesses`, por ser polimórfica.
 
 ### perfumes
 
