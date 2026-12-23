@@ -42,6 +42,8 @@ El job `Database` comprueba la sintaxis PHP y los roles, la propiedad de las bas
 
 ## Uso de IA
 
+Claude Code escribió la migración de `customers.whatsapp_consent_at` para el consentimiento de los avisos por WhatsApp ([#352](https://github.com/JAguilar4k/ArchivumParfums-Hexagonal/issues/352)) y su documentación. Se probó con Pest en el backend contra PostgreSQL 18, con su aplicación y su reversión. Revisión del equipo pendiente.
+
 Codex escribió la migración de `business_roles` para los roles de la tienda ([#28](https://github.com/JAguilar4k/ArchivumParfums-Database/issues/28)) y su documentación, y Claude Code la revisó. Sus pruebas corren en el backend. Revisión del equipo pendiente.
 
 Codex escribió la migración de `daily_exchange_rates` y documentó su vigencia global y sus permisos ([backend #395](https://github.com/JAguilar4k/ArchivumParfums-Hexagonal/issues/395)). Revisión del equipo pendiente.
