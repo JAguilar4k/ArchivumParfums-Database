@@ -27,6 +27,10 @@ erDiagram
     members ||--o{ staff_schedules : "atiende en"
     members |o--o{ schedule_blocks : "se bloquea"
     members ||--o| calendar_connections : "conecta"
+    customers ||--o{ reviews : "escribe"
+    perfumes ||--o{ reviews : "recibe"
+    appointments |o--o{ reviews : "da lugar a"
+    orders |o--o{ reviews : "da lugar a"
     members ||--o{ appointments : "atiende"
     services ||--o{ appointments : "se reserva como"
     services ||--o{ waitlist_entries : "se espera para"
@@ -928,6 +932,28 @@ Avisos que el cliente lee en la app ([#161](https://github.com/JAguilar4k/Archiv
 Llave única además por `(id, business_id)` e índice `(business_id, customer_id, created_at)`. La política `customer_notifications_business_isolation` aplica seguridad a nivel de fila forzada.
 
 La política `customer_notifications_definer_read` permite al dueño del esquema leer la tabla al resolver la tienda de un aviso propio con `fn_customer_resource_business` (#164).
+
+### reviews
+
+Cada fila es la reseña de un cliente sobre un perfume que probó en una cita atendida o recibió en un pedido entregado ([#184](https://github.com/JAguilar4k/ArchivumParfums-Hexagonal/issues/184)).
+
+| Columna | Tipo | Regla |
+|---|---|---|
+| `id` | `uuid` | Llave primaria |
+| `business_id` | `uuid` | Llave foránea a `businesses`, borrado en cascada |
+| `customer_id` | `uuid` | Llave foránea compuesta a `customers(id, business_id)`, borrado en cascada |
+| `perfume_id` | `uuid` | Llave foránea compuesta a `perfumes(id, business_id)`; borrado restringido |
+| `appointment_id` | `uuid` | Opcional; llave foránea compuesta a `appointments(id, business_id)`, borrado en cascada |
+| `order_id` | `uuid` | Opcional; llave foránea compuesta a `orders(id, business_id)`, borrado en cascada |
+| `rating` | `smallint` | `reviews_rating_check`: entre 1 y 5 |
+| `text` | `text` | `reviews_text_check`: con contenido y hasta 1000 caracteres. Es texto plano: quien lo muestre debe escaparlo |
+| `created_at` | `timestamptz` | |
+
+- `reviews_source_check` exige exactamente un origen: una cita o un pedido.
+- Llaves únicas `(business_id, appointment_id, perfume_id)` y `(business_id, order_id, perfume_id)`: una reseña por perfume en cada cita o pedido.
+- Índices `(business_id, perfume_id, created_at)` para las reseñas de un perfume y `(business_id, customer_id)` para la descarga de datos del cliente.
+- La aplicación comprueba que la cita esté `completed` o el pedido `delivered`, y que el perfume estuviera en él.
+- Política de fila: `reviews_business_isolation`.
 
 ### Tablas de Laravel Pulse
 
