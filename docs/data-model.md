@@ -607,6 +607,7 @@ Cada fila bloquea un rango de horas de una persona o de toda la tienda, con su m
 
 - Índice `schedule_blocks_business_id_starts_at_ends_at_index` sobre `(business_id, starts_at, ends_at)`: la disponibilidad pide los bloqueos que se cruzan con un rango.
 - Los tramos de estas cuatro tablas guardan la hora local en `time` (`opens_at`, `closes_at`, `starts_at`, `ends_at`) y los bloqueos, que son instantes, en `timestamptz`.
+- Los bloqueos `google` salen de las horas ocupadas del calendario conectado ([#183](https://github.com/JAguilar4k/ArchivumParfums-Hexagonal/issues/183)). Cada lectura reemplaza todos los de esa persona y desconectar el calendario los borra. `external_id` guarda el calendario y el intervalo, porque Google no entrega un identificador.
 - Solo los bloqueos con `source` `manual` se editan o se borran desde el panel; uno de `google` responde 409 `conflicto` ([#57](https://github.com/JAguilar4k/ArchivumParfums-Hexagonal/issues/57)).
 - Política de fila: `schedule_blocks_business_isolation`.
 
@@ -629,6 +630,7 @@ La conexión de cada persona que atiende citas con su propio Google Calendar ([#
 
 - `calendar_connections_business_id_member_id_unique` sobre `(business_id, member_id)`: una conexión por persona.
 - Política de fila: `calendar_connections_business_isolation`.
+- `archivum_maintenance` solo lee `business_id`, `member_id` y `reconnect_required_at`, para encolar la lectura de cada calendario; nunca los tokens.
 
 ### decant_bottles
 

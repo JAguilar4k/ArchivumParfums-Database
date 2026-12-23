@@ -19,7 +19,7 @@ La aplicación nunca se conecta con el rol dueño de las tablas.
 |---|---|---|---|---|
 | `archivum_owner` | `pgsql_admin` | `DB_ADMIN_USERNAME`, `DB_ADMIN_PASSWORD` | Es dueño de las dos bases y ejecuta las migraciones | No atiende peticiones |
 | `archivum_app` | `pgsql` (por defecto) y `pgsql_locks` | `DB_USERNAME`, `DB_PASSWORD` | Lee y escribe filas | Crear, alterar o borrar tablas; no es superusuario ni tiene `BYPASSRLS`, `CREATEDB` ni `CREATEROLE` |
-| `archivum_maintenance` | `pgsql_maintenance` | `DB_MAINTENANCE_USERNAME`, `DB_MAINTENANCE_PASSWORD` | Con `BYPASSRLS`, lee `orders`, `payments`, `refunds`, `decant_packs`, `appointments`, `waitlist_entries` y `appointment_reminders` de todas las tiendas | Escribir; leer `users`, `customers` ni ninguna otra tabla; crear objetos |
+| `archivum_maintenance` | `pgsql_maintenance` | `DB_MAINTENANCE_USERNAME`, `DB_MAINTENANCE_PASSWORD` | Con `BYPASSRLS`, lee `orders`, `payments`, `refunds`, `decant_packs`, `appointments`, `waitlist_entries` y `appointment_reminders` de todas las tiendas, y tres columnas de `calendar_connections`, sin los tokens | Escribir; leer `users`, `customers` ni ninguna otra tabla; crear objetos |
 
 `pgsql_locks` entra con el mismo rol a la misma base, en una sesión propia: la usan solo los bloqueos de la caché en `cache_locks`, como la clave de un trabajo único ([#156](https://github.com/JAguilar4k/ArchivumParfums-Hexagonal/issues/156)). PostgreSQL anula toda la transacción cuando falla el `INSERT` con que Laravel intenta tomar un bloqueo que ya existe, así que el bloqueo nunca comparte la conexión de la transacción de una operación.
 
