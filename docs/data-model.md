@@ -31,6 +31,7 @@ erDiagram
     perfumes ||--o{ reviews : "recibe"
     appointments |o--o{ reviews : "da lugar a"
     orders |o--o{ reviews : "da lugar a"
+    perfumes ||--o| review_summaries : "se resume en"
     members ||--o{ appointments : "atiende"
     services ||--o{ appointments : "se reserva como"
     services ||--o{ waitlist_entries : "se espera para"
@@ -955,6 +956,26 @@ Cada fila es la reseña de un cliente sobre un perfume que probó en una cita at
 - La aplicación comprueba que la cita esté `completed` o el pedido `delivered`, y que el perfume estuviera en él.
 - Política de fila: `reviews_business_isolation`.
 
+### review_summaries
+
+Cada fila es el último resumen de las reseñas de un perfume ([#185](https://github.com/JAguilar4k/ArchivumParfums-Hexagonal/issues/185)). Un trabajo en cola la reemplaza cuando sus reseñas cambian y la borra si ya no quedan.
+
+| Columna | Tipo | Regla |
+|---|---|---|
+| `id` | `uuid` | Llave primaria |
+| `business_id` | `uuid` | Llave foránea a `businesses`, borrado en cascada |
+| `perfume_id` | `uuid` | Llave foránea compuesta a `perfumes(id, business_id)`, borrado en cascada |
+| `origin` | `varchar(10)` | `review_summaries_origin_check`: `ai` o `rules` |
+| `pros`, `cons` | `jsonb` | Listas de hasta 5 frases de 160 caracteres, validadas por la aplicación; vacías con `rules` |
+| `tone` | `varchar(10)` | `review_summaries_tone_check`: `positive`, `mixed` o `negative` con `ai`; nulo con `rules` |
+| `reviews_count` | `integer` | `review_summaries_reviews_count_check`: mayor que 0 |
+| `average_rating` | `numeric(3,2)` | `review_summaries_average_rating_check`: entre 1 y 5 |
+| `distribution` | `jsonb` | Cuántas reseñas tiene cada calificación de 1 a 5 |
+| `generated_at` | `timestamptz` | Momento en que se leyeron las reseñas |
+
+- Llave única `(business_id, perfume_id)`: un resumen por perfume.
+- Política de fila: `review_summaries_business_isolation`.
+
 ### Tablas de Laravel Pulse
 
 Las tablas de observabilidad de [#180](https://github.com/JAguilar4k/ArchivumParfums-Hexagonal/issues/180) conservan la estructura e índices del paquete para PostgreSQL. Cada tabla tiene `id bigint` autoincremental como llave primaria, `type varchar(255)`, `key text` y `key_hash uuid` generado a partir de `md5(key)`. No tienen llaves foráneas ni restricciones `CHECK`.
@@ -1128,6 +1149,7 @@ Cada una se aparta de la 3FN o de la regla de llaves con una razón. Las cuatro 
 | `personal_access_tokens` no tiene llave foránea a `users` | Sanctum define la relación polimórfica `tokenable_type`/`tokenable_id`. Un token cuya cuenta ya no existe no autentica a nadie |
 | `catalog_imports.column_mapping`, `preview_rows`, `stats`, `errors` | Los documentos guardan la configuración, la vista previa y el resultado de la importación como unidades de lectura |
 | `purchase_orders.total_cost` se calcula a partir de las líneas | Conserva el total de los costos congelados y facilita consultar el saldo por proveedor |
+| `review_summaries.reviews_count`, `average_rating` y `distribution` se calculan de `reviews` | Son una foto del momento del resumen: el texto y los números describen siempre las mismas reseñas |
 
 ### Excepciones previstas por la especificación
 
