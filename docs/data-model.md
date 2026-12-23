@@ -100,6 +100,7 @@ erDiagram
         uuid business_id FK
         uuid user_id FK
         text phone
+        timestamptz whatsapp_consent_at
     }
     waitlist_entries {
         uuid id PK
@@ -430,6 +431,7 @@ Cada fila es la ficha que una cuenta recibe en cada tienda donde opera.
 | `business_id` | `uuid` | Llave foránea a `businesses` (`customers_business_id_foreign`), borrado en cascada |
 | `user_id` | `uuid` | Llave foránea a `users` (`customers_user_id_foreign`), borrado en cascada |
 | `phone` | `text` | Opcional; es `text` porque se guarda cifrado ([#110](https://github.com/JAguilar4k/ArchivumParfums-Hexagonal/issues/110)) |
+| `whatsapp_consent_at` | `timestamptz` | Opcional. Fecha en que el cliente aceptó recibir los avisos de esa tienda por WhatsApp en ese teléfono; nula, no se envía nada ([#352](https://github.com/JAguilar4k/ArchivumParfums-Hexagonal/issues/352)). `customers_whatsapp_consent_at_check` exige un teléfono |
 | `created_at`, `updated_at` | `timestamptz` | |
 
 - Llaves candidatas: `id`, `(business_id, user_id)` (`customers_business_id_user_id_unique`, una ficha por cuenta y tienda) y `(id, business_id)` (`customers_id_business_id_unique`, para las llaves foráneas compuestas de `appointments`, `orders` y las demás).
