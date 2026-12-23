@@ -26,6 +26,7 @@ erDiagram
 
     members ||--o{ staff_schedules : "atiende en"
     members |o--o{ schedule_blocks : "se bloquea"
+    members ||--o| calendar_connections : "conecta"
     members ||--o{ appointments : "atiende"
     services ||--o{ appointments : "se reserva como"
     services ||--o{ waitlist_entries : "se espera para"
@@ -609,6 +610,25 @@ Cada fila bloquea un rango de horas de una persona o de toda la tienda, con su m
 - Solo los bloqueos con `source` `manual` se editan o se borran desde el panel; uno de `google` responde 409 `conflicto` ([#57](https://github.com/JAguilar4k/ArchivumParfums-Hexagonal/issues/57)).
 - Política de fila: `schedule_blocks_business_isolation`.
 
+
+### calendar_connections
+
+La conexión de cada persona que atiende citas con su propio Google Calendar ([#181](https://github.com/JAguilar4k/ArchivumParfums-Hexagonal/issues/181)).
+
+| Columna | Tipo | Regla |
+|---|---|---|
+| `id` | `uuid` | Llave primaria |
+| `business_id` | `uuid` | Llave foránea a `businesses` (`calendar_connections_business_id_foreign`), borrado en cascada |
+| `member_id` | `uuid` | Llave foránea compuesta `(member_id, business_id)` a `members(id, business_id)` (`calendar_connections_member_id_business_id_foreign`), borrado en cascada |
+| `access_token` | `text` | Token de acceso, cifrado con `APP_KEY` |
+| `refresh_token` | `text` | Token de refresco, cifrado con `APP_KEY` |
+| `access_token_expires_at` | `timestamptz` | Cuándo vence el token de acceso |
+| `connected_at` | `timestamptz` | Desde cuándo está conectado; cambia al conectar de nuevo |
+| `reconnect_required_at` | `timestamptz` | Opcional: cuándo Google rechazó el token de refresco. Con valor, la persona debe conectar de nuevo |
+| `created_at`, `updated_at` | `timestamptz` | |
+
+- `calendar_connections_business_id_member_id_unique` sobre `(business_id, member_id)`: una conexión por persona.
+- Política de fila: `calendar_connections_business_isolation`.
 
 ### decant_bottles
 
