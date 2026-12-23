@@ -1153,6 +1153,8 @@ Un pull request que agrega una migración con una tabla:
 `appointment_perfumes` guarda los perfumes que se van a probar, uno por perfume y cita, con el `business_id` de la cita.
 Una cita originada en la lista de espera guarda `waitlist_entry_id` con la referencia compuesta que se describe en [waitlist_entries](#waitlist_entries).
 
+`google_event_id` (`varchar(64)`, opcional) guarda el evento de la cita en el Google Calendar de quien atiende ([#182](https://github.com/JAguilar4k/ArchivumParfums-Hexagonal/issues/182)). Se deriva del `id` de la cita y queda nulo mientras no haya evento.
+
 La restricción `appointments_member_slot_exclusion` impide que una persona tenga dos citas activas (`held` o `confirmed`)
 cuyos rangos `[starts_at, blocked_until)` se crucen. Al ser un rango semiabierto, una cita puede empezar justo cuando
 termina el margen de la anterior. `blocked_until` se guarda en lugar de calcularse para que la restricción no dependa de
